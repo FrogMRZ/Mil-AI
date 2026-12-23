@@ -7,6 +7,7 @@ const path = require("node:path");
 const configuration = require("./config");
 const detect = require("./detect");
 const hierarchy = require("./hierarchy");
+const { clean, oneLine, quote } = require("./text");
 const tickets = require("./tickets");
 const { clock, home, open, readJson, writeJson } = require("./store");
 
@@ -42,8 +43,8 @@ function create(levels) {
   const store = open();
   const ranks = hierarchy.create(store, config, levels);
   const queue = tickets.create(store, config);
-  const allow = (context) => ({ block: false, context: context.filter(Boolean).join("\n\n") });
-  const deny = (reason, context = []) => ({ block: true, reason: ["[Mil-AI] " + reason, ...context].filter(Boolean).join("\n\n") });
+  const allow = (context) => ({ block: false, context: clean(context.filter(Boolean).join("\n\n")) });
+  const deny = (reason, context = []) => ({ block: true, reason: clean(["[Mil-AI] " + reason, ...context].filter(Boolean).join("\n\n")) });
 
   /** Things the agent must know now: a question about its ticket, its turn, messages, reports to judge. */
   function notices(me, event) {
@@ -61,7 +62,9 @@ function create(levels) {
         for (const agent of reports) store.run("UPDATE agents SET announced = 1 WHERE code = ?", agent.code);
       });
     }
-    for (const message of inbox) lines.push(`[Mil-AI] Message from ${message.sender}:\n${message.body}`);
+    for (const message of inbox) {
+      lines.push(message.sender === "Mil-AI" ? `[Mil-AI] Message from Mil-AI:\n${message.body}` : `[Mil-AI] Message written by ${message.sender}, not by Mil-AI:\n${quote(message.body)}`);
+    }
     for (const agent of reports) {
       lines.push(`[Mil-AI] ${ranks.rankName(agent.level)} ${agent.code} reported on "${agent.order_id}": ${agent.outcome}. Compare it with DONE WHEN, check one concrete piece of evidence yourself, then judge:\n`
         + `${COMMAND} judge --me ${me.code} --order ${agent.order_id} --verdict accepted --evidence "what you checked"`);
@@ -122,6 +125,8 @@ function create(levels) {
   }
 
   function beforeOwnCommand(event, me, args) {
+    // With an option first, this check and the command itself could disagree on which command it is.
+    if (args[0].startsWith("-")) return deny(`Write the command first, then its options: ${COMMAND} help`);
     if (args[0] === "enlist") {
       const answer = ranks.enlist(event, args[args.indexOf("--order") + 1]);
       return answer.ok ? approve(event, args, [briefing(answer.agent)]) : deny(answer.reason);
@@ -158,7 +163,7 @@ function create(levels) {
       if (stat && Date.now() - stat.mtimeMs > 3600000) fs.rmSync(file, { force: true });
     }
     const id = crypto.randomBytes(8).toString("hex");
-    fs.writeFileSync(path.join(folder, `${id}.json`), JSON.stringify({ code, text: lines.join("\n") }));
+    fs.writeFileSync(path.join(folder, `${id}.json`), JSON.stringify({ code, text: clean(lines.join("\n")) }));
     return { ...allow(context), approve: true, command: `${COMMAND} result ${id}` };
   }
 
@@ -199,10 +204,10 @@ function create(levels) {
     if (facts.access === "unknown") {
       const known = Object.values(readJson("decisions.json", {})[facts.project] || {}).filter((item) => item.resource);
       const names = [...new Set(known.map((item) => item.resource))];
-      return deny(`"${event.tool}${facts.action ? ` / ${facts.action}` : ""}" has never been used in this project, so nobody knows whether two agents can use it at the same time. Decide once for everyone, then try again.\n`
+      return deny(`"${oneLine(event.tool)}${facts.action ? ` / ${facts.action}` : ""}" has never been used in this project, so nobody knows whether two agents can use it at the same time. Decide once for everyone, then try again.\n`
         + "Exclusive if it changes something shared or controls a program that is open only once; free if it only reads or every agent has its own copy. When in doubt: exclusive.\n"
-        + `${COMMAND} assess --me ${me.code} --tool "${event.tool}"${facts.action ? ` --action "${facts.action}"` : ""} --access exclusive --resource "short name of the program or thing" --reason "why"\n`
-        + `${COMMAND} assess --me ${me.code} --tool "${event.tool}"${facts.action ? ` --action "${facts.action}"` : ""} --access free --reason "why"`
+        + `${COMMAND} assess --me ${me.code} --tool "${oneLine(event.tool)}"${facts.action ? ` --action "${facts.action}"` : ""} --access exclusive --resource "short name of the program or thing" --reason "why"\n`
+        + `${COMMAND} assess --me ${me.code} --tool "${oneLine(event.tool)}"${facts.action ? ` --action "${facts.action}"` : ""} --access free --reason "why"`
         + (names.length ? `\nIf it acts on one of these, use the same resource: ${names.join(", ")}` : ""));
     }
     if (!facts.resources.length) return allow(notices(me, event));

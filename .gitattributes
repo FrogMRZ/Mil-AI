@@ -1,0 +1,2 @@
+# Windows expects its own line endings in its scripts, whoever builds the packages.
+*.cmd text eol=crlf

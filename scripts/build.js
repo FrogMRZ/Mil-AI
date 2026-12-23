@@ -10,7 +10,7 @@ const PACKAGES = {
   antigravity: { "plugin.json": "plugin.json", "hooks.json": "hooks.json", "hook.js": "hook.js" },
   "mistral-vibe": { "plugin.json": "plugin.json", "hooks.toml": "ai.mistral.vibe/hooks.toml", "hook.js": "hook.js" },
   "gemini-cli": { "gemini-extension.json": "gemini-extension.json", "hooks.json": "hooks/hooks.json", "hook.js": "hook.js" },
-  codex: { "plugin.json": "plugin.json", "hooks.json": "hooks/hooks.json", "hook.js": "hook.js" },
+  codex: { "plugin.json": "plugin.json", "hooks.json": "hooks/hooks.json", "hook.js": "hook.js", "hook.cmd": "hook.cmd" },
   "claude-code": { "plugin.json": ".claude-plugin/plugin.json", "hooks.json": "hooks/hooks.json", "hook.js": "hook.js",
     "../grok-build/hook.js": "grok.js" },
 };

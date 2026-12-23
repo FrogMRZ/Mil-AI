@@ -4,6 +4,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { clock, readJson, writeJson } = require("./store");
+const { clean } = require("./text");
 
 const READ_WORDS = new Set(["get", "list", "read", "find", "search", "query", "status", "describe", "show", "view", "fetch",
   "count", "check", "inspect", "info", "lookup", "help", "grep", "glob", "diff", "explain", "summary", "preview", "ping", "version", "wait"]);
@@ -93,7 +94,8 @@ function canonical(file) {
       existing = parent;
     }
   }
-  const full = path.join(existing, ...rest).replace(/\\/g, "/");
+  // On macOS and Linux a file's name may contain line breaks, and other agents will read it.
+  const full = clean(path.join(existing, ...rest).replace(/\\/g, "/")).replace(/\n/g, "?");
   return process.platform === "win32" || process.platform === "darwin" ? full.toLowerCase() : full;
 }
 
@@ -209,6 +211,9 @@ function actionOf(input) {
   return null;
 }
 
+/** Not what every object inherits, such as "constructor". */
+const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined);
+
 const toolKey = (tool, action) => (action ? `${tool}#${action.toLowerCase()}` : tool);
 
 function matchesRule(rule, event, facts) {
@@ -248,11 +253,11 @@ function classify(event) {
   const learned = (readJson("decisions.json", {})[project]) || {};
   if (event.type === "shell") {
     const { resources, programs } = shellResources(event.command, event.cwd || ".");
-    const known = programs.map((name) => learned[name]).filter((item) => item && item.access === "exclusive");
+    const known = programs.map((name) => own(learned, name)).filter((item) => item && item.access === "exclusive");
     const all = [...new Set([...resources, ...known.map((item) => item.resource)])];
     return { ...result(all.length ? "exclusive" : "free", all, known.length ? "learned" : "general rule", known.length ? known[0].reason : "visible effects of the command"), programs };
   }
-  const decision = learned[toolKey(event.tool, action)] || learned[event.tool];
+  const decision = own(learned, toolKey(event.tool, action)) || own(learned, event.tool);
   if (decision) return result(decision.access, decision.access === "exclusive" ? [decision.resource] : [], "learned", decision.reason);
   const spoken = words(action || String(event.tool).split("__").pop());
   if (spoken.some((word) => READ_WORDS.has(word)) && !spoken.some((word) => WRITE_WORDS.has(word))) {
@@ -278,7 +283,7 @@ function learnCollision(event, facts, by) {
   const known = readJson("decisions.json", {})[facts.project] || {};
   const keys = event.type === "shell" ? (facts.programs || []).slice(-1) : event.type === "external" ? [toolKey(event.tool, facts.action)] : [];
   for (const key of keys) {
-    if (known[key] && known[key].access === "exclusive") continue;
+    if (own(known, key)?.access === "exclusive") continue;
     const port = /port (\d{2,5})|:(\d{2,5})\b/i.exec(event.error);
     const name = event.type === "shell" ? key.slice(6).split(" ")[0] : String(event.tool).split("__")[1] || event.tool;
     const resource = port ? `port:${port[1] || port[2]}` : resourceId(name, facts.project);
@@ -288,4 +293,4 @@ function learnCollision(event, facts, by) {
   return proposals;
 }
 
-module.exports = { canonical, followLinks, classify, decide, learnCollision, projectRoot, resourceId, shellResources, splitShell, toolKey };
+module.exports = { canonical, followLinks, classify, decide, learnCollision, own, projectRoot, resourceId, shellResources, splitShell, toolKey };
