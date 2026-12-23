@@ -35,4 +35,4 @@ jobs:
         if: matrix.version == 'rust'
         run: |
           cp -R packages/rust dist
-          node --test tests/adapters.test.js tests/hierarchy.test.js tests/resources.test.js tests/tickets.test.js
+          node --test tests/adapters.test.js tests/hierarchy.test.js tests/resources.test.js tests/security.test.js tests/tickets.test.js
