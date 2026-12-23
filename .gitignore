@@ -5,3 +5,18 @@ node_modules/
 .claude/settings.local.json
 target/
 dist/
+
+# File di sistema
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Chiavi e certificati
+*.pem
+*.key
+
+# Pacchetti creati da npm pack
+*.tgz
+
+# Dati locali di Mil-AI
+.mil-ai/
