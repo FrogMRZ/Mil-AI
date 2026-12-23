@@ -3,6 +3,7 @@
 
 const crypto = require("node:crypto");
 const { clock } = require("./store");
+const { oneLine } = require("./text");
 const { ranksInUse } = require("./config");
 
 const ORDER_FIELDS = ["RANK", "SUPERIOR", "OVERALL GOAL", "YOUR TASK", "CONTEXT", "BOUNDARIES",
@@ -253,7 +254,7 @@ function create(store, config, levels) {
       if (unjudged.length) return `Judge your subordinates before reporting: ${unjudged.map((item) => item.order_id).join(", ")}.`;
       const open = store.all("SELECT * FROM agents WHERE superior = ? AND problems_open = 1", agent.code);
       if (open.length && NOTHING.test(fields.PROBLEMS)) {
-        return `PROBLEMS says there are none, but these are still open and must be passed up: ${open.map((item) => `${item.order_id}: ${item.problems}`).join(" | ")}`;
+        return `PROBLEMS says there are none, but these are still open and must be passed up: ${open.map((item) => `${item.order_id}: ${oneLine(item.problems)}`).join(" | ")}`;
       }
     }
     const outcome = (/^\W*(completed|partial|blocked)\b/i.exec(fields.OUTCOME || "") || [, "unclear"])[1].toLowerCase();
@@ -274,7 +275,7 @@ function create(store, config, levels) {
         if (!evidence) return refuse("Say which concrete evidence you checked yourself: --evidence \"file, test or result\".");
         const hasProblems = !NOTHING.test(agent.problems || "none");
         if (hasProblems && !["open", "resolved"].includes(problems)) {
-          return refuse(`The report lists problems: ${agent.problems}\nAdd --problems resolved or --problems open. Open ones must appear in your own report.`);
+          return refuse(`The report lists problems: ${oneLine(agent.problems)}\nAdd --problems resolved or --problems open. Open ones must appear in your own report.`);
         }
         store.run("UPDATE agents SET problems_open = ? WHERE code = ?", hasProblems && problems === "open" ? 1 : 0, agent.code);
       } else if (verdict === "correct") {
@@ -299,7 +300,7 @@ function create(store, config, levels) {
     const time = (value) => (value ? new Date(value).toTimeString().slice(0, 5) : "--:--");
     const describe = (agent) => {
       const what = agent.kind === "general" ? `session on ${agent.platform}${agent.project ? `, ${agent.project}` : ""}`
-        : agent.kind === "service" ? `service agent ${agent.type || ""}`.trim() : `${agent.order_id}: ${agent.task.split("\n")[0].slice(0, 80)}`;
+        : agent.kind === "service" ? `service agent ${oneLine(agent.type)}`.trim() : `${agent.order_id}: ${oneLine(agent.task.split("\n")[0].slice(0, 80))}`;
       return `${rankName(agent.level)} ${agent.code} | ${what} | ${agent.status}${agent.outcome ? ` (${agent.outcome})` : ""} | ${time(agent.started || agent.created)}-${agent.ended ? time(agent.ended) : ""}`;
     };
     const lines = [];

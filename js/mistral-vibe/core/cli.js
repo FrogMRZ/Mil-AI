@@ -7,6 +7,7 @@ const detect = require("./detect");
 const { NOTHING, parseFields, REPORT_FIELDS } = require("./hierarchy");
 const { COMMAND, create } = require("./engine");
 const { clock, home, readJson, sleep, writeJson } = require("./store");
+const { badName, clean, oneLine, quote, unsigned } = require("./text");
 
 const HELP = `Mil-AI: chain of command and tickets for coding agents. <me> is your own code.
 
@@ -59,7 +60,8 @@ function parse(argv) {
 }
 
 /** Runs one command. Hooks call it directly, with a context, where agents cannot write to the register. */
-function main(argv, print, context = {}) {
+function main(argv, output, context = {}) {
+  const print = (line) => output(clean(line));
   const { words, options } = parse(argv);
   const [name, sub] = words;
   if (!name || name === "help") return print(HELP);
@@ -78,6 +80,11 @@ function main(argv, print, context = {}) {
     return agent || fail(options.me ? `Unknown code "${options.me}".` : "Add --me <your code>.");
   };
   const text = (option) => (typeof options[option] === "string" && options[option].trim() ? options[option].trim() : fail(`Add --${option} "...".`));
+  const nameOf = (option) => {
+    const name = text(option);
+    const problem = badName(name);
+    return problem ? fail(problem) : name;
+  };
   const label = (code) => {
     const agent = ranks.byCode(code);
     return agent ? `${ranks.rankName(agent.level)} ${code}${agent.order_id ? ` (${agent.order_id})` : ""}` : code;
@@ -89,7 +96,7 @@ function main(argv, print, context = {}) {
       return mine.length === 1 ? mine[0].resource : fail("Add --resource \"...\".");
     }
     const given = text("resource");
-    return store.get("SELECT 1 FROM tickets WHERE resource = ?", given) ? given : detect.resourceId(given, project, options.scope);
+    return store.get("SELECT 1 FROM tickets WHERE resource = ?", given) ? given : detect.resourceId(nameOf("resource"), project, options.scope);
   }
 
   function wait(limit, check) {
@@ -187,8 +194,8 @@ function main(argv, print, context = {}) {
       }
       const wanted = options.order === undefined ? agent : store.all("SELECT * FROM agents WHERE order_id = ? ORDER BY created DESC", text("order")).find((item) => (ranks.commander(item) || {}).code === agent.code);
       if (!wanted) fail(`No subordinate of yours has the order "${options.order}".`);
-      print(wanted.order_text || "You have no order: you are the one who gives them.");
-      if (wanted.report) print(`\n--- REPORT ---\n${wanted.report}`);
+      print(wanted.order_text ? unsigned(wanted.order_text) : "You have no order: you are the one who gives them.");
+      if (wanted.report) print(`\n--- REPORT WRITTEN BY ${wanted.code} ---\n${quote(wanted.report)}`);
     },
     handover() {
       const slug = `${path.basename(project)}-${require("node:crypto").createHash("sha256").update(project).digest("hex").slice(0, 6)}`;
@@ -201,7 +208,7 @@ function main(argv, print, context = {}) {
       const family = [];
       const collect = (code) => store.all("SELECT * FROM agents WHERE superior = ? AND kind = 'work' ORDER BY created", code).forEach((item) => { family.push(item); collect(item.code); });
       collect(agent.code);
-      const list = (items) => (items.length ? items.map((item) => `- ${item}`).join("\n") : "- none recorded");
+      const list = (items) => (items.length ? items.map((item) => `- ${oneLine(item)}`).join("\n") : "- none recorded");
       const done = (item) => item.status === "accepted" || item.status === "taken-over";
       const line = (item) => `${item.order_id} (${ranks.rankName(item.level)}, ${item.status}): ${item.task.replace(/\s+/g, " ")}`;
       const decisions = family.flatMap((item) => {
@@ -214,7 +221,7 @@ function main(argv, print, context = {}) {
       const document = `# Handover: ${path.basename(project)}, ${now.toISOString().slice(0, 16).replace("T", " ")} UTC
 
 ## Goal
-${options.goal ? text("goal") : goals.length ? goals.join("\n") : "none recorded"}
+${options.goal ? oneLine(text("goal")) : goals.length ? goals.map(oneLine).join("\n") : "none recorded"}
 
 ## Decisions made
 ${list([...(options.decision || []), ...decisions])}
@@ -240,18 +247,18 @@ ${list(options.next || [])}
     log() {
       const last = Math.min(Math.max(1, Number(options.last) || 40), 1000);
       const rows = store.all("SELECT * FROM log ORDER BY id DESC LIMIT ?", last).reverse();
-      for (const row of rows) print([new Date(row.at).toISOString().slice(0, 19).replace("T", " "), row.event, row.agent, row.subject, row.detail].filter(Boolean).join(" | "));
+      for (const row of rows) print([new Date(row.at).toISOString().slice(0, 19).replace("T", " "), row.event, row.agent, row.subject, row.detail].filter(Boolean).map(oneLine).join(" | "));
       if (!rows.length) print("The log is empty.");
     },
     assess() {
       const agent = me();
       const access = text("access");
       if (!["free", "exclusive"].includes(access)) fail("--access must be free or exclusive.");
-      const key = detect.toolKey(text("tool"), options.action === undefined ? null : text("action"));
-      const target = access === "exclusive" ? detect.resourceId(text("resource"), project, options.scope) : null;
-      const reason = text("reason");
+      const key = detect.toolKey(nameOf("tool"), options.action === undefined ? null : nameOf("action"));
+      const target = access === "exclusive" ? detect.resourceId(nameOf("resource"), project, options.scope) : null;
+      const reason = oneLine(text("reason")).slice(0, 300);
       store.tx(() => {
-        const existing = (readJson("decisions.json", {})[project] || {})[key];
+        const existing = detect.own(readJson("decisions.json", {})[project] || {}, key);
         if (existing && (existing.access !== access || (target && existing.resource !== target))) {
           // Two agents may assess the same tool at the same moment: the first answer holds, or the queue would split.
           const current = `Already decided for this project: ${existing.access}${existing.resource ? ` ("${existing.resource}")` : ""}, because ${existing.reason}.`;
@@ -310,7 +317,7 @@ ${list(options.next || [])}
       });
       const rows = wait(Math.min(7200, Number(options.wait) || 0), read);
       if (!rows) return print("No new messages.");
-      rows.forEach((row) => print(`From ${label(row.sender)}:\n${row.body}\n`));
+      rows.forEach((row) => print(row.sender === "Mil-AI" ? `From Mil-AI:\n${row.body}\n` : `Written by ${label(row.sender)}, not by Mil-AI:\n${quote(row.body)}\n`));
     },
     license() {
       const use = text("use");
@@ -337,7 +344,7 @@ if (require.main === module) {
   try {
     main(process.argv.slice(2), (line) => console.log(line));
   } catch (error) {
-    console.error(`[Mil-AI] ${error.expected ? error.message : `Internal error: ${error.stack}`}`);
+    console.error(clean(`[Mil-AI] ${error.expected ? error.message : `Internal error: ${error.stack}`}`));
     process.exitCode = 1;
   }
 }
