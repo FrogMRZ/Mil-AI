@@ -1,6 +1,15 @@
-# Tests both versions on every system. It starts only by hand: Actions > Test > Run workflow.
+# Tests both versions on every system, at every push to main that changes more than documents.
+# The Rust programs come from the release branch: push rust and release before main.
+# To start it by hand: Actions > Test > Run workflow.
 name: Test
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
