@@ -9,7 +9,7 @@ const path = require("node:path");
 // SHA-256, with every run of spaces and line breaks as one space, of
 // https://polyformproject.org/licenses/noncommercial/1.0.0.txt
 const OFFICIAL_LICENSE = "5a8c01b594ed382352228ff35852cfd03575600027949beceff63c6c10dd3677";
-const SKIP = new Set([".git", "node_modules", "tests"]);
+const SKIP = new Set([".git", "node_modules", "tests", "target", "bin"]);
 
 function check(root) {
   const problems = [];
@@ -29,7 +29,7 @@ function check(root) {
       const name = path.relative(root, file).replace(/\\/g, "/");
       if (content.includes("COMMERCIAL_CONTACT_EMAIL")) problems.push(`${name} still contains COMMERCIAL_CONTACT_EMAIL.`);
       if (content.includes("OWNER/REPO")) problems.push(`${name} still contains the placeholder OWNER/REPO.`);
-      if (file.endsWith(".js") && !/^\/\/ Mil-AI\. Copyright Lorenzo Massaia\. Licensed under PolyForm Noncommercial/.test(content)) problems.push(`${name} has no license notice.`);
+      if (/\.(js|rs)$/.test(file) && !/^\/\/ Mil-AI\. Copyright Lorenzo Massaia\. Licensed under PolyForm Noncommercial/.test(content)) problems.push(`${name} has no license notice.`);
     }
   };
   visit(root);
@@ -38,8 +38,17 @@ function check(root) {
   for (const kind of ["dependencies", "optionalDependencies", "peerDependencies", "bundledDependencies"]) {
     if (manifest[kind] && Object.keys(manifest[kind]).length) problems.push(`package.json lists ${kind}: check that each license allows selling commercial licenses.`);
   }
+  // Each library in Cargo.lock was checked by scripts/third-party.js, unless it was added later.
+  const listed = read("THIRD-PARTY.md");
+  for (const [, name] of read("Cargo.toml").split("[dependencies]")[1].split("\n[")[0].matchAll(/^([\w-]+)\s*=/gm)) {
+    const version = new RegExp(`name = "${name}"\\nversion = "([^"]+)"`).exec(read("Cargo.lock"));
+    if (!version || !listed.includes(`| ${name} ${version[1]} |`)) problems.push(`THIRD-PARTY.md does not list ${name}: run npm run third-party.`);
+  }
   for (const name of fs.readdirSync(path.join(root, "dist"))) {
-    for (const file of ["LICENSE.md", "COMMERCIAL.md", "README.md"]) {
+    for (const program of ["mil-ai", "mil-ai.exe", "mil-ai-linux-x64", "mil-ai-linux-arm64", "mil-ai-macos-x64", "mil-ai-macos-arm64"]) {
+      if (!fs.existsSync(path.join(root, "dist", name, "bin", program))) problems.push(`dist/${name}/bin/${program} is missing: compile for every system.`);
+    }
+    for (const file of ["LICENSE.md", "COMMERCIAL.md", "README.md", "THIRD-PARTY.md"]) {
       const copy = path.join(root, "dist", name, file);
       if (!fs.existsSync(copy) || !fs.readFileSync(copy).equals(fs.readFileSync(path.join(root, file)))) problems.push(`dist/${name}/${file} is missing or old: run the build.`);
     }

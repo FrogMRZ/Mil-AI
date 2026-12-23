@@ -7,7 +7,9 @@ When a coding agent creates subagents, two things tend to go wrong: nobody check
 - **Chain of command.** Every agent has a rank, one superior and a written order. Incomplete orders are rejected, and each superior must judge the reports it receives.
 - **Tickets.** When two agents need something only one can use at a time, such as a file being written, a port or a program open once, the second one waits in a queue. Everything else runs in parallel.
 
-It works through the platform's hooks, runs locally and has no npm dependencies.
+It works through the platform's hooks and runs locally, as a single program written in Rust.
+
+> **This is the `rust` branch.** It has the same rules, messages and commands as the Node.js version on `main`, and shares its data: the two can run side by side. The compiled programs are not in the repository, so build them first (see [Development](#development)) and install from your clone, using its path wherever `FrogMRZ/Mil-AI` appears below.
 
 ## License
 
@@ -17,8 +19,10 @@ On first use, the General asks once whether your use is commercial. The answer s
 
 ## Requirements
 
-- Node.js 22.13 or later, available as `node`
 - One of the supported platforms
+- Windows, macOS or Linux, on a 64-bit Intel, AMD or ARM processor. Windows on ARM uses the Intel program
+- Node.js only for Gemini CLI, which needs it anyway
+- Git for Windows only for Mistral Vibe on Windows
 
 ## Supported platforms
 
@@ -26,7 +30,7 @@ On first use, the General asks once whether your use is commercial. The answer s
 |---|---|---|---|---|
 | **Claude Code** 2.1.295+ | Tested on Windows | All four | Full | |
 | **Codex** 0.180+ | Experimental | General and Soldier; more with `agents.max_depth` | Shell, file edits and MCP tools | You must trust the hooks. Hosted tools, such as web search, are not checked |
-| **Antigravity** CLI 1.5.22+, App 2.38+ | Experimental | All four | Full | A hook that times out, or a missing Node.js, lets the action through |
+| **Antigravity** CLI 1.5.22+, App 2.38+ | Experimental | All four | Full | A hook that times out, or a program that cannot start, lets the action through |
 | **Grok Build** | Experimental | General and Soldier; more with `GROK_SUBAGENTS_MAX_DEPTH` | Full | Versions that ignore `onFailure` let the action through if the hook times out |
 | **Mistral Vibe** 3.2.9+ | Experimental | General and Soldier | Full | Vibe's own plugin support is experimental |
 | **Gemini CLI** 0.74+ | Experimental | General and one Soldier at a time | Between sessions only | Hooks cannot tell subagents apart. A hook that times out lets the action through |
@@ -141,7 +145,7 @@ Ask your agent in plain language, for example "show me the chart" or "prepare a 
 Agents receive the full command line when a session starts. From a clone, you can list every command with:
 
 ```
-node dist/claude-code/core/cli.js help
+dist/claude-code/bin/mil-ai help
 ```
 
 ## Configuration
@@ -184,13 +188,17 @@ Mil-AI makes no network calls, collects nothing and has no usage counter. Everyt
 
 ## Development
 
-The sources are in `core/`, `skills/` and `adapters/`. The packages in `dist/` are generated: do not edit them by hand.
+The rules are in `src/`, which knows no platform except in `src/adapters/`. The hooks and manifests of each platform are in `adapters/`. The packages in `dist/` are generated: do not edit them by hand.
+
+You need [Rust](https://rustup.rs) with a C compiler, and Node.js 22 or later for the scripts and tests, which are not part of the plugin.
 
 ```
-npm run build
+npm run compile          the program for this computer
+npm run compile-all      the programs for every system, with cargo-zigbuild
+npm run build            the packages in dist/, with the programs found
 npm test
 ```
 
-`npm test` also rebuilds `dist/`. Before publishing, `npm run release-check` must pass.
+Before publishing, `npm run third-party` lists the libraries inside the programs, and `npm run release-check` must pass.
 
 Bug reports and suggestions are welcome: see CONTRIBUTING.md in the repository.

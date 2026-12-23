@@ -6,7 +6,9 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const PACKAGE = path.join(__dirname, "..", "dist", "claude-code");
+/** The program inside a platform's package. */
+const programOf = (name) => path.join(__dirname, "..", "dist", name, "bin", process.platform === "win32" ? "mil-ai.exe" : "mil-ai").replace(/\\/g, "/");
+const PROGRAM = programOf("claude-code");
 
 /** A private register and project for one test. */
 function sandbox(t, config) {
@@ -24,9 +26,9 @@ function sandbox(t, config) {
   return box;
 }
 
-function node(args, { home, project, input, env }) {
+function run(program, args, { home, project, input, env }) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, args, { cwd: project, env: { ...process.env, CLAUDE_PROJECT_DIR: "", CLAUDE_CODE_ENTRYPOINT: "cli",
+    const child = spawn(program, args, { cwd: project, env: { ...process.env, CLAUDE_PROJECT_DIR: "", CLAUDE_CODE_ENTRYPOINT: "cli",
       CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "", MIL_AI_HOME: home, GROK_HOOK_EVENT: "", GROK_SUBAGENTS_MAX_DEPTH: "", ...env } });
     let stdout = "";
     let stderr = "";
@@ -41,7 +43,7 @@ function node(args, { home, project, input, env }) {
 /** Runs the installed hook exactly as Claude Code does: JSON in, JSON out. */
 async function hook(box, name, fields = {}, env) {
   const input = { hook_event_name: name, session_id: "s1", cwd: box.project, ...fields };
-  const result = await node([path.join(PACKAGE, "hook.js")], { ...box, input: JSON.stringify(input), env });
+  const result = await run(PROGRAM, ["hook", "claude-code"], { ...box, input: JSON.stringify(input), env });
   if (result.code !== 0 || result.stderr) throw new Error(`hook failed (${result.code}): ${result.stderr}`);
   const output = result.stdout ? JSON.parse(result.stdout) : {};
   const specific = output.hookSpecificOutput || {};
@@ -49,7 +51,7 @@ async function hook(box, name, fields = {}, env) {
     reason: specific.permissionDecisionReason || output.reason || "", context: specific.additionalContext || "", approved: specific.permissionDecision === "allow" };
 }
 
-const cli = (box, ...args) => node([path.join(PACKAGE, "core", "cli.js"), ...args], box);
+const cli = (box, ...args) => run(PROGRAM, args, box);
 const codeIn = (text) => /code ([GA]-[0-9a-f]+)/.exec(text)[1];
 
 function order(changes = {}) {
@@ -64,4 +66,4 @@ function report(changes = {}) {
   return Object.entries(fields).map(([name, value]) => `${name}: ${value}`).join("\n");
 }
 
-module.exports = { PACKAGE, cli, codeIn, hook, node, order, report, sandbox };
+module.exports = { PROGRAM, cli, codeIn, hook, order, programOf, report, run, sandbox };

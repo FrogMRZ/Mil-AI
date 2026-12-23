@@ -5,18 +5,21 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { describe, test } = require("node:test");
-const { PACKAGE, codeIn, hook, node, order, report, sandbox } = require("./helpers");
+const { cli, codeIn, hook, order, programOf, report, run, sandbox } = require("./helpers");
 const { platforms, root } = require("./platforms");
 
-const cliOf = (platform) => path.join(root(platform.name === "grok-build" ? "claude-code" : platform.name), "core", "cli.js").replace(/\\/g, "/");
+const packageOf = (platform) => (platform.name === "grok-build" ? "claude-code" : platform.name);
 
 /** Runs a Mil-AI command the way an agent would: through the hook, then in a shell. */
 async function command(box, platform, who, text) {
-  const line = `node "${cliOf(platform)}" ${text}`;
+  // Codex and Gemini CLI open PowerShell on Windows.
+  const ampersand = process.platform === "win32" && ["codex", "gemini-cli"].includes(platform.name) ? "& " : "";
+  const line = `${ampersand}"${programOf(packageOf(platform))}" ${text}`;
   const answer = await platform.event(box, "before", who, { tool: platform.tools.shell(line), call: `cmd-${Math.random()}` });
   if (answer.denied) return { ...answer, stdout: "" };
-  const words = [...(answer.command || line).matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2]);
-  return { ...answer, ...(await node(words.slice(1), box)) };
+  if (answer.command) assert.ok(answer.command.startsWith(`${ampersand}"`), answer.command);
+  const words = [...(answer.command || line).slice(ampersand.length).matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2]);
+  return { ...answer, ...(await run(words[0], words.slice(1), box)) };
 }
 
 describe("every platform", { concurrency: 4 }, () => {
@@ -97,7 +100,7 @@ describe("every platform", { concurrency: 4 }, () => {
       const input = { tool_name: "Bash", tool_input: { command: "serve --port 3000" } };
       const [here, there] = await Promise.all([before(box, {}, tools.shell("serve --port 3000"), "c1"), hook(box, "PreToolUse", { ...input, session_id: "claude", tool_use_id: "c2" })]);
       assert.equal([here, there].filter((item) => item.denied).length, 1);
-      const rows = (await node([path.join(PACKAGE, "core", "cli.js"), "chart"], box)).stdout;
+      const rows = (await cli(box, "chart")).stdout;
       assert.match(rows, new RegExp(`session on ${platform.name}`));
       assert.match(rows, /session on claude-code/);
     });
@@ -138,7 +141,7 @@ describe("codex specifics", () => {
   test("max_depth is read from config.toml", async (t) => {
     const box = sandbox(t);
     fs.writeFileSync(path.join(box.folder, "config.toml"), 'model = "x"\n[agents]\nmax_threads = 4\nmax_depth = 3\n[other]\n');
-    const result = await node([path.join(root("codex"), "hook.js")], { ...box, env: { CODEX_HOME: box.folder }, input: JSON.stringify({ ...codex.base(box, {}), hook_event_name: "SessionStart", source: "startup" }) });
+    const result = await run(programOf("codex"), ["hook", "codex"], { ...box, env: { CODEX_HOME: box.folder }, input: JSON.stringify({ ...codex.base(box, {}), hook_event_name: "SessionStart", source: "startup" }) });
     assert.match(result.stdout, /Colonel, Captain, Soldier \(this platform allows 3/);
   });
 });
@@ -160,7 +163,7 @@ describe("antigravity specifics", () => {
     const tool = agy.tools.shell("studio-cli build");
     await agy.event(box, "before", {}, { tool, call: "c1" });
     const input = { hookEventName: "PostToolUse", cwd: box.project, conversationId: "s1", rootConversationId: "s1", toolCall: { id: "c1", name: tool[0], args: tool[1] }, result: "Command exited with code 1.\nanother instance is already running", error: "" };
-    await node([path.join(root("antigravity"), "hook.js")], { ...box, input: JSON.stringify(input) });
+    await run(programOf("antigravity"), ["hook", "antigravity"], { ...box, input: JSON.stringify(input) });
     assert.match((await agy.event(box, "session", {}, {})).context, /looks like a collision/);
     await agy.event(box, "before", {}, { tool: agy.tools.spawn(order()), call: "c2" });
     await agy.event(box, "start", { agent: "x" }, {});
@@ -171,7 +174,7 @@ describe("antigravity specifics", () => {
   });
   test("a version that does not identify agents is refused clearly", async (t) => {
     const box = sandbox(t);
-    const result = await node([path.join(root("antigravity"), "hook.js")], { ...box, input: JSON.stringify({ hookEventName: "PreToolUse", conversationId: "a", toolCall: { id: "1", name: "run_command", args: { CommandLine: "ls" } } }) });
+    const result = await run(programOf("antigravity"), ["hook", "antigravity"], { ...box, input: JSON.stringify({ hookEventName: "PreToolUse", conversationId: "a", toolCall: { id: "1", name: "run_command", args: { CommandLine: "ls" } } }) });
     assert.match(result.stdout, /"decision":"deny".*needs Antigravity CLI 1\.5\.22/);
   });
 });

@@ -13,7 +13,7 @@ const ROOT = path.join(__dirname, "..");
 test("release check: placeholders, altered license and dependencies stop a release", (t) => {
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), "mil-ai-release-"));
   t.after(() => fs.rmSync(copy, { recursive: true, force: true }));
-  for (const item of ["core", "adapters", "skills", "scripts", "dist", "package.json", "LICENSE.md", "COMMERCIAL.md", "CONTRIBUTING.md", "README.md"]) fs.cpSync(path.join(ROOT, item), path.join(copy, item), { recursive: true });
+  for (const item of ["src", "Cargo.toml", "Cargo.lock", "THIRD-PARTY.md", "adapters", "skills", "scripts", "dist", "package.json", "LICENSE.md", "COMMERCIAL.md", "CONTRIBUTING.md", "README.md"]) fs.cpSync(path.join(ROOT, item), path.join(copy, item), { recursive: true });
   const edit = (file, change) => fs.writeFileSync(path.join(copy, file), change(fs.readFileSync(path.join(copy, file), "utf8")));
   edit("COMMERCIAL.md", (text) => text.replace(/\S+(?= with your name or company)/, "COMMERCIAL_CONTACT_EMAIL"));
   assert.ok(check(copy).some((item) => item.startsWith("COMMERCIAL.md still contains COMMERCIAL_CONTACT_EMAIL")));
@@ -23,7 +23,8 @@ test("release check: placeholders, altered license and dependencies stop a relea
     fs.writeFileSync(file, fs.readFileSync(file, "utf8").replaceAll("COMMERCIAL_CONTACT_EMAIL", "sales@example.com").replaceAll("OWNER/REPO", "someone/mil-ai"));
   });
   everywhere(copy);
-  assert.deepEqual(check(copy), []);
+  // Every system is compiled only for a release.
+  assert.deepEqual(check(copy).filter((item) => !item.endsWith("compile for every system.")), []);
   edit("LICENSE.md", (text) => text.replace("noncommercial", "commercial"));
   edit("package.json", (text) => text.replace('"private"', '"dependencies": { "x": "1" }, "private"'));
   const problems = check(copy).join("\n");

@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { describe, test } = require("node:test");
-const { PACKAGE, cli, codeIn, hook, node, sandbox } = require("./helpers");
+const { PROGRAM, cli, codeIn, hook, sandbox } = require("./helpers");
 
 const TOOL = "mcp__studio__ControlPlayer";
 const use = (box, tool, input, call, who = {}) => hook(box, "PreToolUse", { tool_name: tool, tool_input: input, tool_use_id: call, ...who });
@@ -72,13 +72,14 @@ test("file, port and device: writers of the same thing queue, whatever the tool"
 });
 
 test("worktrees of one repository share queues", async (t) => {
-  const { projectRoot } = require("../core/detect");
   const box = sandbox(t);
   const tree = path.join(box.folder, "tree");
   fs.mkdirSync(path.join(box.project, ".git", "worktrees", "tree"), { recursive: true });
   fs.mkdirSync(path.join(tree, "sub"), { recursive: true });
   fs.writeFileSync(path.join(tree, ".git"), `gitdir: ${path.join(box.project, ".git", "worktrees", "tree")}\n`);
-  assert.equal(projectRoot(path.join(tree, "sub")), projectRoot(box.project));
+  const [me, other] = await sessions(box);
+  assert.match((await cli(box, "ticket", "take", "--me", me, "--resource", "studio")).stdout, /is yours/);
+  assert.match((await cli({ ...box, project: path.join(tree, "sub") }, "ticket", "take", "--me", other, "--resource", "studio")).stdout, /position 1/);
 });
 
 test("an unforeseen collision makes the resource exclusive", async (t) => {
@@ -126,7 +127,7 @@ test("user rules win over everything", async (t) => {
 test("nobody acts in another's name, and our command cannot hide other commands", async (t) => {
   const box = sandbox(t);
   const [, other] = await sessions(box);
-  const command = `node "${path.join(PACKAGE, "core", "cli.js").replace(/\\/g, "/")}" ticket status`;
+  const command = `"${PROGRAM}" ticket status`;
   assert.ok((await use(box, "Bash", { command }, "c1")).approved);
   assert.match((await use(box, "Bash", { command: `${command} --me ${other}` }, "c2")).reason, /Your code is/);
   for (const tail of ["; rm -rf x", " && ls", " $(ls)", " | cat", "\nls", " > x", " \"a\\\" \"; ls; \"b\"", " \"a\u201D; ls; \u201Cb\""]) {
@@ -156,7 +157,7 @@ test("the license question: once, only to the General, only in interactive sessi
   const all = await Promise.all(["a", "b", "c", "d"].map((session) => hook(box, "SessionStart", { session_id: session })));
   assert.equal(all.filter((item) => question.test(item.context)).length, 1);
   assert.doesNotMatch((await hook(box, "SubagentStart", { session_id: "a", agent_id: "x", agent_type: "Explore" })).context, question);
-  const command = `node "${path.join(PACKAGE, "core", "cli.js").replace(/\\/g, "/")}" license --use commercial`;
+  const command = `"${PROGRAM}" license --use commercial`;
   assert.ok((await use(box, "Bash", { command }, "c1", { session_id: "a", agent_id: "x" })).denied);
   const file = path.join(box.home, "user.json");
   const age = () => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), askedAt: 1 }));
@@ -169,15 +170,12 @@ test("the license question: once, only to the General, only in interactive sessi
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).use, "noncommercial");
 });
 
-test("the package makes no network calls and has no dependencies", async () => {
-  const files = fs.readdirSync(PACKAGE, { recursive: true }).filter((name) => name.endsWith(".js"));
-  for (const name of files) {
-    const source = fs.readFileSync(path.join(PACKAGE, name), "utf8");
+test("the program contains no network code", () => {
+  const root = path.join(__dirname, "..");
+  for (const name of fs.readdirSync(path.join(root, "src"), { recursive: true }).filter((item) => item.endsWith(".rs"))) {
+    const source = fs.readFileSync(path.join(root, "src", name), "utf8");
     assert.match(source, /^\/\/ Mil-AI\. Copyright Lorenzo Massaia\..*PolyForm Noncommercial/, name);
-    assert.doesNotMatch(source, /\bfetch\(|node:(https?|net|tls|dgram|http2|dns)\b|WebSocket/, name);
-    for (const [, target] of source.matchAll(/require\("([^"]+)"\)/g)) assert.match(target, /^(node:|\.)/, name);
+    assert.doesNotMatch(source, /std::net|std::process::Command|unsafe/, name);
   }
-  assert.equal(require("../package.json").dependencies, undefined);
-  assert.ok(node);
 });
 });

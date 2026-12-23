@@ -6,36 +6,36 @@ name = "mil-ai-before"
 type = "pre_tool"
 match = "re:^(bash|process_start|write_file|edit|agents_spawn|agent_spawn|mcp_.*)$"
 strict = true
-command = "node -e \"require(process.env.PLUGIN_ROOT + '/hook.js')\""
+command = '"$PLUGIN_ROOT/bin/mil-ai" hook mistral-vibe'
 timeout = 120
 
 [[hooks]]
 name = "mil-ai-after"
 type = "post_tool"
 match = "re:^(bash|process_start|write_file|edit|agents_spawn|agent_spawn|mcp_.*)$"
-command = "node -e \"require(process.env.PLUGIN_ROOT + '/hook.js')\""
+command = '"$PLUGIN_ROOT/bin/mil-ai" hook mistral-vibe'
 timeout = 120
 
 [[hooks]]
 name = "mil-ai-prompt"
 type = "pre_agent"
-command = "node -e \"require(process.env.PLUGIN_ROOT + '/hook.js')\""
+command = '"$PLUGIN_ROOT/bin/mil-ai" hook mistral-vibe'
 timeout = 120
 
 [[hooks]]
 name = "mil-ai-stop"
 type = "post_agent"
-command = "node -e \"require(process.env.PLUGIN_ROOT + '/hook.js')\""
+command = '"$PLUGIN_ROOT/bin/mil-ai" hook mistral-vibe'
 timeout = 120
 
 [[hooks]]
 name = "mil-ai-session"
 type = "session_start"
-command = "node -e \"require(process.env.PLUGIN_ROOT + '/hook.js')\""
+command = '"$PLUGIN_ROOT/bin/mil-ai" hook mistral-vibe'
 timeout = 120
 
 [[hooks]]
 name = "mil-ai-end"
 type = "session_end"
-command = "node -e \"require(process.env.PLUGIN_ROOT + '/hook.js')\""
+command = '"$PLUGIN_ROOT/bin/mil-ai" hook mistral-vibe'
 timeout = 120

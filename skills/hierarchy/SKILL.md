@@ -8,7 +8,7 @@ license: PolyForm-Noncommercial-1.0.0
 
 The hierarchy is built from the top down. At the start only the General exists: the main conversation. Every other agent exists because a superior created it for one specific task. Never create a pool of agents first, and never fill ranks for completeness.
 
-Mil-AI told you your rank, your code (`<me>` below), the ranks usable on this platform and the full `mil-ai` command, which looks like `node ".../core/cli.js"`. Run that command alone, never joined to others. Rank names and limits may have been changed by the user: the names given at the start win over the ones here.
+Mil-AI told you your rank, your code (`<me>` below), the ranks usable on this platform and the full `mil-ai` command, which looks like `".../bin/mil-ai"`. Run that command alone, never joined to others. Rank names and limits may have been changed by the user: the names given at the start win over the ones here.
 
 | Level | Rank | Does | Active direct subordinates |
 |---|---|---|---|

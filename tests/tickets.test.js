@@ -5,18 +5,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { cli, codeIn, hook, sandbox } = require("./helpers");
 
-/** The queue on its own, with a clock the test moves by hand. */
-function queueFor(t) {
-  const box = sandbox(t);
-  process.env.MIL_AI_HOME = box.home;
-  const storeModule = require("../core/store");
-  const store = storeModule.open();
-  let now = 1000000;
-  storeModule.clock.now = () => now;
-  box.close = () => { store.close(); storeModule.clock.now = Date.now; };
-  const queue = require("../core/tickets").create(store, require("../core/config").load());
-  return { queue, store, pass: (seconds) => { now += seconds * 1000; }, events: () => store.all("SELECT event FROM log").map((row) => row.event) };
-}
+// The rules that depend on time are tested in src/tickets.rs, with a clock moved by hand.
 
 test("40 simultaneous requests from separate processes: exactly one gets the turn", async (t) => {
   const box = sandbox(t);
@@ -28,99 +17,6 @@ test("40 simultaneous requests from separate processes: exactly one gets the tur
   assert.equal(answers.filter((item) => /is yours/.test(item.stdout)).length, 1);
   const positions = answers.map((item) => /position (\d+)/.exec(item.stdout)).filter(Boolean).map((match) => Number(match[1])).sort((a, b) => a - b);
   assert.deepEqual(positions, Array.from({ length: 39 }, (_, index) => index + 1));
-});
-
-test("the queue is first come, first served", (t) => {
-  const { queue } = queueFor(t);
-  assert.ok(queue.take("a", "r").granted);
-  assert.equal(queue.take("b", "r").position, 1);
-  assert.equal(queue.take("c", "r").position, 2);
-  queue.release("a", "r");
-  assert.equal(queue.take("c", "r").granted, false);
-  assert.equal(queue.take("b", "r").granted, true);
-});
-
-test("expired ticket without an answer: passes to the next agent", (t) => {
-  const { queue, store, pass, events } = queueFor(t);
-  queue.take("a", "r");
-  queue.take("b", "r");
-  pass(301);
-  assert.equal(queue.pending("a")[0].state, "asking");
-  assert.equal(queue.look("b", "r").state, "waiting");
-  pass(61);
-  assert.equal(queue.look("b", "r").state, "offered");
-  assert.equal(queue.look("a", "r"), null);
-  assert.ok(events().includes("ticket-expired"));
-  assert.match(store.get("SELECT body FROM messages WHERE recipient = 'a'").body, /You no longer have the ticket for "r"/);
-});
-
-test("still needed: back of the queue, or straight back when nobody waits", (t) => {
-  const { queue, pass } = queueFor(t);
-  queue.take("a", "r");
-  pass(301);
-  assert.equal(queue.renew("a", "r").state, "held");
-  queue.take("b", "r");
-  queue.take("c", "r");
-  pass(301);
-  assert.deepEqual(queue.renew("a", "r"), { found: true, state: "waiting", position: 2 });
-  assert.equal(queue.take("b", "r").granted, true);
-});
-
-test("a turn nobody uses moves on again", (t) => {
-  const { queue, pass, events } = queueFor(t);
-  queue.take("a", "r");
-  queue.take("b", "r");
-  queue.take("c", "r");
-  queue.release("a", "r");
-  pass(61);
-  assert.equal(queue.look("c", "r").state, "offered");
-  assert.ok(events().includes("ticket-lapsed"));
-});
-
-test("an operation still running at expiry keeps the turn, up to the limit", (t) => {
-  const { queue, pass } = queueFor(t);
-  queue.request("a", ["r"], { callId: "call-1" });
-  queue.request("b", ["r"], { callId: "call-2" });
-  pass(400);
-  assert.equal(queue.look("b", "r").state, "waiting");
-  assert.equal(queue.request("a", ["r"], { callId: "call-3" }).why, "over");
-  pass(600);
-  assert.equal(queue.look("b", "r").state, "offered");
-  const answer = queue.request("b", ["r"], { callId: "call-4" });
-  assert.equal(answer.granted, true);
-  assert.match(answer.notes[0], /Check the state/);
-});
-
-test("single actions release at once; background ones keep the ticket", (t) => {
-  const { queue } = queueFor(t);
-  queue.request("a", ["r"], { callId: "1" });
-  queue.finish("a", "1", false);
-  assert.equal(queue.look("a", "r"), null);
-  queue.request("a", ["r"], { callId: "2" });
-  assert.deepEqual(queue.finish("a", "2", true), ["r"]);
-  assert.equal(queue.request("b", ["r"], { callId: "3" }).granted, false);
-});
-
-test("two different resources never wait for each other", (t) => {
-  const { queue } = queueFor(t);
-  assert.ok(queue.take("a", "r1").granted);
-  assert.ok(queue.take("b", "r2").granted);
-});
-
-test("no deadlock: whoever holds a ticket does not queue for another", (t) => {
-  const { queue } = queueFor(t);
-  queue.take("a", "r1");
-  queue.take("b", "r2");
-  assert.equal(queue.take("a", "r2").why, "one-ticket");
-  assert.equal(queue.request("b", ["r1"], { callId: "x" }).why, "not-queued");
-  assert.equal(queue.look("b", "r1"), null);
-});
-
-test("several resources at once: all or none", (t) => {
-  const { queue } = queueFor(t);
-  queue.take("a", "r2");
-  assert.equal(queue.request("b", ["r1", "r2"], { callId: "x" }).granted, false);
-  assert.equal(queue.look("b", "r1"), null);
 });
 
 test("agent closed while holding the ticket: the queue restarts", async (t) => {

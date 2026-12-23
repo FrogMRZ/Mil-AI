@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ./hook.js",
+            "command": ".\\bin\\mil-ai.exe hook antigravity || ./bin/mil-ai hook antigravity",
             "timeout": 120
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ./hook.js",
+            "command": ".\\bin\\mil-ai.exe hook antigravity || ./bin/mil-ai hook antigravity",
             "timeout": 120
           }
         ]
@@ -27,14 +27,14 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node ./hook.js",
+        "command": ".\\bin\\mil-ai.exe hook antigravity || ./bin/mil-ai hook antigravity",
         "timeout": 120
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "node ./hook.js",
+        "command": ".\\bin\\mil-ai.exe hook antigravity || ./bin/mil-ai hook antigravity",
         "timeout": 120
       }
     ]

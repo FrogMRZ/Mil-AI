@@ -1,0 +1,108 @@
+// Mil-AI. Copyright Lorenzo Massaia. Licensed under PolyForm Noncommercial 1.0.0; commercial use requires a license.
+
+//! `mil-ai hook <platform>` answers a platform's hook: JSON in, JSON out. Anything else is a command for agents and people.
+
+mod adapters;
+mod cli;
+mod config;
+mod detect;
+mod engine;
+mod event;
+mod hierarchy;
+mod store;
+mod tickets;
+mod util;
+
+use adapters::Adapter;
+use config::Config;
+use engine::Engine;
+use event::{Decision, Event};
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use util::Res;
+
+fn check(adapter: &Adapter, input: &Value) -> Res<Option<Value>> {
+    let Some(event) = (adapter.translate)(input)? else { return Ok(None) };
+    let config = Config::load()?;
+    let levels = config.levels(adapter.platform, (adapter.levels)());
+    let engine = Engine::open(config, adapter.platform, levels)?;
+    let event = engine.resolve(event)?;
+    Ok((adapter.answer)(&engine.handle(&event)?, &event, input))
+}
+
+/// An error of ours must never let an exclusive action through, nor stop one that touches nothing shared.
+fn on_error(adapter: &Adapter, input: &Value, error: &str) -> Option<Value> {
+    let message = format!("[Mil-AI] The check failed: {error}\nIf this continues, the user can disable the mil-ai plugin.");
+    if input.is_null() || (adapter.gate)(input) {
+        let decision = Decision { block: true, reason: format!("{message}\nThe action was not run, because it may need a shared resource."), ..Decision::default() };
+        return (adapter.answer)(&decision, &Event::default(), input);
+    }
+    match adapter.warning {
+        Some(key) => Some(json!({ key: message })),
+        None => {
+            eprint!("{message}");
+            Some(json!({}))
+        }
+    }
+}
+
+fn hook(adapter: &Adapter) {
+    let mut raw = Vec::new();
+    let read = std::io::stdin().read_to_end(&mut raw).map_err(|error| error.to_string());
+    let parsed = read.and_then(|_| serde_json::from_slice::<Value>(&raw).map_err(|error| error.to_string()));
+    let output = match parsed {
+        Err(error) => on_error(adapter, &Value::Null, &error),
+        Ok(input) => {
+            std::panic::set_hook(Box::new(|_| {}));
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(adapter, &input))) {
+                Ok(Ok(output)) => output,
+                Ok(Err(error)) => on_error(adapter, &input, &error.to_string()),
+                Err(_) => on_error(adapter, &input, "unexpected internal error"),
+            }
+        }
+    };
+    if let Some(output) = output {
+        let _ = std::io::stdout().write_all(output.to_string().as_bytes());
+    }
+}
+
+fn command(args: &[String], lines: &mut Vec<String>) -> Res<()> {
+    if let Some(answer) = cli::simple(args) {
+        lines.push(answer?);
+        return Ok(());
+    }
+    // Outside a hook the levels are unknown, but they only matter when creating agents.
+    let engine = Engine::open(Config::load()?, "", 3)?;
+    let cwd = std::env::current_dir()?.to_string_lossy().into_owned();
+    cli::run(&engine, args, &cli::Context { cwd, ..cli::Context::default() }, lines)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Grok Build may drop the arguments of a Claude Code hook.
+    let name = match args.first().map(String::as_str) {
+        Some("hook") => Some(args.get(1).map_or("", String::as_str)),
+        None if std::env::var_os("GROK_HOOK_EVENT").is_some() => Some("grok-build"),
+        _ => None,
+    };
+    if let Some(name) = name {
+        match adapters::find(name) {
+            Some(adapter) => hook(&adapter),
+            None => {
+                eprintln!("[Mil-AI] Unknown platform \"{name}\".");
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+    let mut lines = Vec::new();
+    let result = command(&args, &mut lines);
+    for line in &lines {
+        // A reader that closed early is not an error.
+        let _ = writeln!(std::io::stdout(), "{line}");
+    }
+    if let Err(error) = result {
+        eprintln!("[Mil-AI] {error}");
+        std::process::exit(1);
+    }
+}

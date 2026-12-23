@@ -6,7 +6,7 @@
           {
             "type": "command",
             "name": "mil-ai",
-            "command": "node \"${extensionPath}${/}hook.js\"",
+            "command": "node \"${extensionPath}${/}launch.js\"",
             "timeout": 120000
           }
         ]
@@ -18,7 +18,7 @@
           {
             "type": "command",
             "name": "mil-ai",
-            "command": "node \"${extensionPath}${/}hook.js\"",
+            "command": "node \"${extensionPath}${/}launch.js\"",
             "timeout": 120000
           }
         ]
@@ -30,7 +30,7 @@
           {
             "type": "command",
             "name": "mil-ai",
-            "command": "node \"${extensionPath}${/}hook.js\"",
+            "command": "node \"${extensionPath}${/}launch.js\"",
             "timeout": 120000
           }
         ]
@@ -42,7 +42,7 @@
           {
             "type": "command",
             "name": "mil-ai",
-            "command": "node \"${extensionPath}${/}hook.js\"",
+            "command": "node \"${extensionPath}${/}launch.js\"",
             "timeout": 120000
           }
         ]
@@ -55,7 +55,7 @@
           {
             "type": "command",
             "name": "mil-ai",
-            "command": "node \"${extensionPath}${/}hook.js\"",
+            "command": "node \"${extensionPath}${/}launch.js\"",
             "timeout": 120000
           }
         ]
@@ -68,7 +68,7 @@
           {
             "type": "command",
             "name": "mil-ai",
-            "command": "node \"${extensionPath}${/}hook.js\"",
+            "command": "node \"${extensionPath}${/}launch.js\"",
             "timeout": 120000
           }
         ]

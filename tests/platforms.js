@@ -4,12 +4,12 @@
 // Each platform described in its own words: how it names tools and events, and how it reads an answer.
 // Shapes come from the official documentation, schemas and source code, not from a live run.
 const path = require("node:path");
-const { node } = require("./helpers");
+const { programOf, run } = require("./helpers");
 
 const root = (name) => path.join(__dirname, "..", "dist", name);
 
 async function call(box, name, input, env) {
-  const result = await node([path.join(root(name), "hook.js")], { ...box, input: JSON.stringify(input), env });
+  const result = await run(programOf(name), ["hook", name], { ...box, input: JSON.stringify(input), env });
   if (result.code !== 0 || (result.stderr && !result.stderr.startsWith("[Mil-AI] The check failed"))) throw new Error(`${name} hook failed (${result.code}): ${result.stderr}`);
   return result.stdout ? JSON.parse(result.stdout) : {};
 }

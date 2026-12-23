@@ -6,7 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hook.js\"",
+            "command": "\"${PLUGIN_ROOT}/bin/mil-ai\" hook codex",
+            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\bin\\mil-ai.exe\" hook codex",
             "timeout": 120
           }
         ]
@@ -17,7 +18,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hook.js\"",
+            "command": "\"${PLUGIN_ROOT}/bin/mil-ai\" hook codex",
+            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\bin\\mil-ai.exe\" hook codex",
             "timeout": 3
           }
         ]
@@ -28,7 +30,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hook.js\"",
+            "command": "\"${PLUGIN_ROOT}/bin/mil-ai\" hook codex",
+            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\bin\\mil-ai.exe\" hook codex",
             "timeout": 120
           }
         ]
@@ -39,7 +42,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hook.js\"",
+            "command": "\"${PLUGIN_ROOT}/bin/mil-ai\" hook codex",
+            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\bin\\mil-ai.exe\" hook codex",
             "timeout": 120
           }
         ]
@@ -50,7 +54,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hook.js\"",
+            "command": "\"${PLUGIN_ROOT}/bin/mil-ai\" hook codex",
+            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\bin\\mil-ai.exe\" hook codex",
             "timeout": 3
           }
         ]
@@ -61,7 +66,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hook.js\"",
+            "command": "\"${PLUGIN_ROOT}/bin/mil-ai\" hook codex",
+            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\bin\\mil-ai.exe\" hook codex",
             "timeout": 120
           }
         ]
@@ -72,7 +78,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hook.js\"",
+            "command": "\"${PLUGIN_ROOT}/bin/mil-ai\" hook codex",
+            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\bin\\mil-ai.exe\" hook codex",
             "timeout": 120
           }
         ]
@@ -84,7 +91,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hook.js\"",
+            "command": "\"${PLUGIN_ROOT}/bin/mil-ai\" hook codex",
+            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\bin\\mil-ai.exe\" hook codex",
             "timeout": 120,
             "onFailure": "block"
           }
@@ -97,7 +105,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hook.js\"",
+            "command": "\"${PLUGIN_ROOT}/bin/mil-ai\" hook codex",
+            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\bin\\mil-ai.exe\" hook codex",
             "timeout": 120
           }
         ]

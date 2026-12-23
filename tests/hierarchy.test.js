@@ -3,7 +3,7 @@
 
 const assert = require("node:assert/strict");
 const { describe, test } = require("node:test");
-const { cli, codeIn, hook, order, report, sandbox } = require("./helpers");
+const { PROGRAM, cli, codeIn, hook, order, report, sandbox } = require("./helpers");
 
 const spawnAgent = (box, prompt, call, who = {}, env) => hook(box, "PreToolUse",
   { tool_name: "Agent", tool_use_id: call, tool_input: { prompt, subagent_type: "general-purpose" }, ...who }, env);
@@ -52,7 +52,7 @@ test("maximum subordinates: rejected, also in parallel; the slot is free after j
   assert.equal(answers.filter((item) => !item.denied).length, 5);
   const given = answers.findIndex((item) => !item.denied);
   await hook(box, "PreToolUse", { agent_id: "a1", agent_type: "general-purpose", tool_name: "Bash", tool_use_id: "e1",
-    tool_input: { command: `node "${require("node:path").join(require("./helpers").PACKAGE, "core", "cli.js").replace(/\\/g, "/")}" enlist --order t${given}` } });
+    tool_input: { command: `"${PROGRAM}" enlist --order t${given}` } });
   assert.equal((await stop(box, "a1", report())).denied, false);
   assert.ok((await spawnAgent(box, order({ "ORDER ID": "late" }), "l1")).denied, "a report alone does not free the slot");
   const judged = await cli(box, "judge", "--me", me, "--order", `t${given}`, "--verdict", "accepted", "--evidence", "ran footer.test");
@@ -75,7 +75,7 @@ test("parallel agents must identify themselves; nobody takes another's order", a
   await spawnAgent(box, order({ "ORDER ID": "one" }), "c1");
   await spawnAgent(box, order({ "ORDER ID": "two" }), "c2");
   assert.match((await start(box, "a1")).context, /Identify yourself first/);
-  const command = `node "${require("node:path").join(require("./helpers").PACKAGE, "core", "cli.js").replace(/\\/g, "/")}" enlist --order `;
+  const command = `"${PROGRAM}" enlist --order `;
   const act = (id, text) => hook(box, "PreToolUse", { agent_id: id, agent_type: "general-purpose", tool_name: "Bash", tool_use_id: id + text, tool_input: { command: text } });
   assert.ok((await act("a1", "ls")).denied);
   const enlisted = await act("a1", command + "two");
