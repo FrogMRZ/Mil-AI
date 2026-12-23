@@ -1,0 +1,7 @@
+{
+  "name": "mil-ai",
+  "owner": { "name": "Lorenzo Massaia" },
+  "plugins": [
+    { "name": "mil-ai", "source": "./dist/claude-code", "description": "Chain of command and tickets for coding agents.", "license": "PolyForm-Noncommercial-1.0.0" }
+  ]
+}
