@@ -31,7 +31,7 @@ On first use, the General asks once whether your use is commercial. The answer s
 | **Mistral Vibe** 3.2.9+ | Experimental | General and Soldier | Full | Vibe's own plugin support is experimental |
 | **Gemini CLI** 0.74+ | Experimental | General and one Soldier at a time | Between sessions only | Hooks cannot tell subagents apart. A hook that times out lets the action through |
 
-*Experimental* means built from the official documentation and source code and tested with messages in the platform's format, but **never yet run on the real program**. macOS and Linux are supported by design but not tested yet.
+*Experimental* means built from the official documentation and source code and tested with messages in the platform's format, but **never yet run on the real program**. The automated tests of both versions pass on Windows, macOS and Linux. Intel Macs and Linux on ARM are not tested yet.
 
 Mil-AI works in coding agents that run on your computer. It does **not** cover the ordinary web or mobile chats of ChatGPT, Gemini, Grok, Mistral or Claude, where local scripts cannot govern several agents.
 

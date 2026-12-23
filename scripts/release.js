@@ -39,9 +39,8 @@ for (const edition of EDITIONS) {
       if (extension.interface) extension.interface.displayName = edition.title;
     }
     write(file, manifest);
-    // This note is for whoever works on the branch, not for whoever installs the package.
-    const readme = path.join(target, "README.md");
-    fs.writeFileSync(readme, fs.readFileSync(readme, "utf8").replace(/\r\n/g, "\n").replace(/^> \*\*This is the `rust` branch\.\*\*.*\n\n/m, ""));
+    // One README explains both versions and how to install each.
+    fs.copyFileSync(path.join(js, "README.md"), path.join(target, "README.md"));
   }
 }
 
