@@ -3,3 +3,18 @@ node_modules/
 .env.*
 *.log
 .claude/settings.local.json
+
+# File di sistema
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Chiavi e certificati
+*.pem
+*.key
+
+# Pacchetti creati da npm pack
+*.tgz
+
+# Dati locali di Mil-AI
+.mil-ai/
