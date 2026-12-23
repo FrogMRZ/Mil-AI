@@ -121,4 +121,4 @@ npm test
 
 ## License
 
-Copyright Lorenzo Massaia. Mil-AI is free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Commercial use requires a separate license from the author.
+Copyright Lorenzo Massaia. Mil-AI is free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Commercial use requires a separate license: see [COMMERCIAL.md](COMMERCIAL.md).
