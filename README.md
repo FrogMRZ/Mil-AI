@@ -83,6 +83,20 @@ Then follow your platform's row. The commands are for the JavaScript version: fo
 
 Start a new session afterwards.
 
+### Going back to an earlier version
+
+Every release has a tag, such as `v0.1.0`, on the [releases page](https://github.com/FrogMRZ/Mil-AI/releases). In Claude Code, replace the marketplace with the one of that release, then install as usual:
+
+```
+/plugin marketplace remove mil-ai
+/plugin marketplace add FrogMRZ/Mil-AI@v0.1.0
+/plugin install mil-ai@mil-ai
+```
+
+This also keeps you on that release. To follow new versions again, repeat the steps without `@v0.1.0`. On other platforms, download the packages with `--branch v0.1.0` instead of `--branch release` and install them again.
+
+Your data in `~/.mil-ai` stays where it is. Earlier versions may lack security fixes.
+
 ### Removal
 
 Uninstall the plugin as usual, or delete the folder you copied. Mil-AI never edits your configuration. Its own data is in `~/.mil-ai`: delete that folder too if you want nothing left.
@@ -215,4 +229,4 @@ npm test
 
 The Rust version is developed in the `rust` branch. `node scripts/release.js <JavaScript folder> <Rust folder> <new folder>` joins the two builds into the content of the `release` branch.
 
-Bug reports and suggestions are welcome: see CONTRIBUTING.md in the repository.
+Bug reports and suggestions are welcome: see CONTRIBUTING.md in the repository. Report vulnerabilities privately, as explained in SECURITY.md.
