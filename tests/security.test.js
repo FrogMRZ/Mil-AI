@@ -70,15 +70,19 @@ test("paths on another computer are never opened", { skip: process.platform !== 
       return hook(box, "SessionStart", { session_id: "s2", cwd: evil });
     },
   };
+  const took = async (action) => {
+    const begin = Date.now();
+    await action();
+    return Date.now() - begin;
+  };
   for (const [name, attempt] of Object.entries(attempts)) {
-    // A busy computer may be slow once; opening the path would be slow every time.
-    const times = [];
-    while (times.length < 3 && !times.some((time) => time < 1500)) {
-      const begin = Date.now();
-      await attempt();
-      times.push(Date.now() - begin);
+    // Compared with an ordinary file at the same moment, because a busy computer makes both slow.
+    const extra = [];
+    while (extra.length < 3 && !extra.some((time) => time < 1000)) {
+      const usual = await took(() => use(box, "Write", { file_path: "ordinary.txt" }));
+      extra.push(await took(attempt) - usual);
     }
-    assert.ok(times.some((time) => time < 1500), `${name}: ${times.join(", ")} ms`);
+    assert.ok(extra.some((time) => time < 1000), `${name}: ${extra.join(", ")} ms more than an ordinary file`);
   }
 });
 
