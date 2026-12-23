@@ -20,6 +20,6 @@ Permission to use Mil-AI commercially. The software is the same: no features are
 
 ## How to request one
 
-Write to COMMERCIAL_CONTACT_EMAIL with your name or company, how many people will use Mil-AI, and what for.
+Write to Frog_Kermit@outlook.it with your name or company, how many people will use Mil-AI, and what for.
 
 Price: on request.
