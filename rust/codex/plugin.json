@@ -1,0 +1,28 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mil-ai-rust",
+  "version": "0.1.0",
+  "description": "Chain of command and tickets for coding agents: who commands whom, and who may use a shared resource now.",
+  "author": {
+    "name": "Lorenzo Massaia"
+  },
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "keywords": [
+    "agents",
+    "subagents",
+    "orchestration",
+    "queue",
+    "locks"
+  ],
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/hooks.json",
+      "interface": {
+        "displayName": "Mil-AI (Rust)",
+        "shortDescription": "Chain of command and tickets for agents",
+        "developerName": "Lorenzo Massaia",
+        "category": "Productivity"
+      }
+    }
+  }
+}

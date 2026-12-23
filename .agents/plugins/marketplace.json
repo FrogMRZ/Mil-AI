@@ -1,0 +1,32 @@
+{
+  "name": "mil-ai",
+  "interface": {
+    "displayName": "Mil-AI"
+  },
+  "plugins": [
+    {
+      "name": "mil-ai",
+      "source": {
+        "source": "local",
+        "path": "./js/codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "mil-ai-rust",
+      "source": {
+        "source": "local",
+        "path": "./rust/codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

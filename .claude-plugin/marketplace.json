@@ -1,0 +1,21 @@
+{
+  "name": "mil-ai",
+  "owner": {
+    "name": "Lorenzo Massaia"
+  },
+  "description": "Mil-AI: chain of command and tickets for coding agents.",
+  "plugins": [
+    {
+      "name": "mil-ai",
+      "source": "./js/claude-code",
+      "description": "Chain of command and tickets for coding agents. JavaScript version, needs Node.js 22.13 or later.",
+      "license": "PolyForm-Noncommercial-1.0.0"
+    },
+    {
+      "name": "mil-ai-rust",
+      "source": "./rust/claude-code",
+      "description": "Chain of command and tickets for coding agents. Rust version, a ready-made program that does not need Node.js.",
+      "license": "PolyForm-Noncommercial-1.0.0"
+    }
+  ]
+}
