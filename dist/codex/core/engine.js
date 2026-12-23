@@ -172,6 +172,8 @@ function create(levels) {
     if (event.type === "spawn") {
       // One call may create several agents: either every order is accepted or none is.
       let refusal = null;
+      const running = event.anonymous && !event.service && ranks.activeSubordinates(me.code).find((item) => item.status !== "reported");
+      if (running) return deny(`On this platform subagents cannot be told apart, so only one works at a time. Wait for "${running.order_id}" to finish.`);
       try {
         store.tx(() => (event.orders || [event]).forEach((order, index) => {
           const item = event.orders ? { ...order, callId: `${event.callId}#${index}` } : event;
@@ -205,7 +207,12 @@ function create(levels) {
     if (event.type === "spawn") {
       const calls = event.orders ? event.orders.map((_, index) => `${event.callId}#${index}`) : [event.callId];
       if (event.failed) calls.forEach((callId) => ranks.creationFailed(event.session, callId));
-      else ranks.bindCall(event, event.callId, event.spawned);
+      else if (event.anonymous) {
+        // Its report is the result of the call that created it.
+        const order = ranks.bindCall(event, event.callId, null);
+        if (order && order.kind === "work") store.tx(() => ranks.report(order, event.report, true));
+        else if (order) ranks.close(order, "closed");
+      } else ranks.bindCall(event, event.callId, event.spawned);
     }
     const me = ranks.identify(event, detect.projectRoot(event.project || event.cwd));
     if (me.unlinked) return allow([]);
@@ -310,14 +317,19 @@ function create(levels) {
   /** Where a subagent is a session of its own, its events do not say who started it: its start did. */
   function resolve(event) {
     if (event.event === "agent-start" && event.agent) store.run("INSERT OR IGNORE INTO children (child, session) VALUES (?, ?)", event.agent, event.session);
+    if (event.parent) {
+      // A copy of a session also has a parent, but it introduced itself as a session when it started.
+      const main = store.get("SELECT 1 FROM agents WHERE key = ?", ranks.keyOf({ ...event, agent: null }));
+      return main || event.event === "session-start" ? event : { ...event, event: event.subagentEvent || event.event, session: event.parent, agent: event.session };
+    }
     if (!event.child) return event;
     const known = store.get("SELECT session FROM children WHERE child = ?", event.child);
     if (!known) throw new Error("This subagent is unknown, because its start was not seen.");
     return { ...event, session: known.session, agent: event.child };
   }
 
-  function handle(raw) {
-    const event = resolve(raw);
+  function handle(event) {
+    if (event.event === "session-end" && event.agent) return allow([]);
     const decision = handlers[event.event](event);
     // Where starting events cannot carry a message, the introduction comes with the first allowed action.
     if (event.introduce && event.event === "before" && !decision.block) {
@@ -330,7 +342,7 @@ function create(levels) {
     return decision;
   }
 
-  return { config, handle, queue, ranks, store };
+  return { config, handle, resolve, queue, ranks, store };
 }
 
 module.exports = { COMMAND, create, ownCommand };

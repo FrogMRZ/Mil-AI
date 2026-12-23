@@ -9,6 +9,12 @@ When a coding agent creates subagents, two things tend to go wrong: nobody check
 
 It works through the platform's hooks, runs locally and has no npm dependencies.
 
+## License
+
+Mil-AI is **source available**. It is free for noncommercial use as defined in [LICENSE.md](LICENSE.md) (PolyForm Noncommercial 1.0.0). Businesses and professionals using it for work need a commercial license: see [COMMERCIAL.md](COMMERCIAL.md). The text of `LICENSE.md` prevails over this summary.
+
+On first use, the General asks once whether your use is commercial. The answer stays on your computer and never limits anything.
+
 ## Requirements
 
 - Node.js 22.13 or later, available as `node`
@@ -16,12 +22,18 @@ It works through the platform's hooks, runs locally and has no npm dependencies.
 
 ## Supported platforms
 
-| Platform | Package | Ranks available by default |
-|---|---|---|
-| Claude Code | `dist/claude-code` | All four |
-| Grok Build | `dist/claude-code` (it reads Claude Code plugins) | General and Soldier |
-| Codex | `dist/codex` | General and Soldier |
-| Antigravity | `dist/antigravity` | All four |
+| Platform | Status | Ranks by default | Tickets | Reduced or missing |
+|---|---|---|---|---|
+| **Claude Code** 2.1.295+ | Tested on Windows | All four | Full | |
+| **Codex** 0.180+ | Experimental | General and Soldier; more with `agents.max_depth` | Shell, file edits and MCP tools | You must trust the hooks. Hosted tools, such as web search, are not checked |
+| **Antigravity** CLI 1.5.22+, App 2.38+ | Experimental | All four | Full | A hook that times out, or a missing Node.js, lets the action through |
+| **Grok Build** | Experimental | General and Soldier; more with `GROK_SUBAGENTS_MAX_DEPTH` | Full | Versions that ignore `onFailure` let the action through if the hook times out |
+| **Mistral Vibe** 3.2.9+ | Experimental | General and Soldier | Full | Vibe's own plugin support is experimental |
+| **Gemini CLI** 0.74+ | Experimental | General and one Soldier at a time | Between sessions only | Hooks cannot tell subagents apart. A hook that times out lets the action through |
+
+*Experimental* means built from the official documentation and source code and tested with messages in the platform's format, but **never yet run on the real program**. macOS and Linux are supported by design but not tested yet.
+
+Mil-AI works in coding agents that run on your computer. It does **not** cover the ordinary web or mobile chats of ChatGPT, Gemini, Grok, Mistral or Claude, where local scripts cannot govern several agents.
 
 ## Installation
 
@@ -34,9 +46,52 @@ It works through the platform's hooks, runs locally and has no npm dependencies.
 
 Then start a new session. While this repository is private, your Git credentials need access to it.
 
+### Codex
+
+```
+codex plugin marketplace add FrogMRZ/Mil-AI
+```
+
+Install Mil-AI from the plugin list, then open `/hooks`, review its hooks and trust them. Until you do, they do not run. Codex asks again after every update.
+
 ### Other platforms
 
-Clone the repository and install the package listed above with your platform's own plugin mechanism. For Codex, the repository also contains a marketplace file, `.agents/plugins/marketplace.json`.
+Download the repository with `git clone https://github.com/FrogMRZ/Mil-AI.git mil-ai`, then:
+
+| Platform | Do this |
+|---|---|
+| Antigravity | `agy plugin install ./mil-ai/dist/antigravity` |
+| Grok Build | Nothing, if Mil-AI is already installed in Claude Code: Grok reads the same plugin. Otherwise copy `mil-ai/dist/claude-code` to `~/.grok/plugins/mil-ai` |
+| Mistral Vibe | Copy `mil-ai/dist/mistral-vibe` to `~/.vibe/plugins/mil-ai` |
+| Gemini CLI | `gemini extensions install ./mil-ai/dist/gemini-cli` |
+
+Start a new session afterwards.
+
+### Removal
+
+Uninstall the plugin as usual, or delete the folder you copied. Mil-AI never edits your configuration. Its own data is in `~/.mil-ai`: delete that folder too if you want nothing left.
+
+## Example
+
+> Add login to the site and fix the footer bug.
+
+```
+General
+├── Captain: login
+│   ├── Soldier: server side
+│   └── Soldier: login page
+└── Soldier: footer bug
+```
+
+The footer is a single task, so it goes straight to a Soldier. The Captain checks its two Soldiers and makes one report. Where only one level of subagents exists, the General creates the three Soldiers itself.
+
+Meanwhile, if two agents need port 3000, the second one is told:
+
+```
+"port:3000" is in use by Soldier A-34024f (login-page), so this action was not run.
+You are in the queue at position 1. Do other work that does not need it and try again
+when told it is your turn.
+```
 
 ## How it works
 
@@ -51,6 +106,10 @@ Clone the repository and install the package listed above with your platform's o
 
 The main conversation is the General. Other agents are created only when a task needs them, with the lowest sufficient rank. With two levels of subagents there is no Colonel; with one there are only the General and Soldiers.
 
+Hooks enforce that a new agent ranks lower than its creator, that limits are respected, that Soldiers create nobody, that orders and reports have every field, and that a report is accepted only with the evidence that was checked. Choosing the right rank, judging well and reporting honestly depend on the agent following its instructions.
+
+Service agents of your platform or of other plugins, such as code explorers, are recorded as Soldiers but need no order and take no slot.
+
 ### Tickets
 
 Single actions need no attention: a free resource is taken and given back automatically. If it is busy, the action is refused and the agent joins the queue. Rank does not skip the queue.
@@ -58,6 +117,15 @@ Single actions need no attention: a free resource is taken and given back automa
 A turn lasts 5 minutes by default. After that the agent is asked whether it still needs the resource, and no answer within 60 seconds counts as no.
 
 The first time a project uses an external tool that does not look read-only, an agent decides whether it is free or exclusive. The decision then applies to every agent in that project. Shell commands are checked for visible effects, such as files written and ports used; a command that drives a shared program in another way needs an explicit ticket.
+
+If an operation is still running when the turn ends, the turn waits for it, up to 10 more minutes. All sessions on the computer share the queues, across folders, worktrees and platforms.
+
+**Where this can go wrong:**
+
+- A shell command that drives a program open only once is not recognized until it collides, or until an agent takes a ticket for it.
+- A tool with a misleading name can be judged wrongly.
+- Files written by a script are not visible in the command that starts it.
+- A person working by hand, or another computer, is not seen.
 
 ## Use
 
@@ -108,6 +176,12 @@ Mil-AI keeps its data in `.mil-ai` in your home folder, or in the folder named b
 }
 ```
 
+`decisions.json` holds what the agents have learned, with the reasons. You can correct it by hand. To change the length of one resource's turn, add `"resources": { "port:3000": { "minutes": 15 } }` to `config.json`.
+
+## Privacy
+
+Mil-AI makes no network calls, collects nothing and has no usage counter. Everything stays in `~/.mil-ai`, including the text of orders and reports.
+
 ## Development
 
 The sources are in `core/`, `skills/` and `adapters/`. The packages in `dist/` are generated: do not edit them by hand.
@@ -117,8 +191,6 @@ npm run build
 npm test
 ```
 
-`npm test` also rebuilds `dist/`.
+`npm test` also rebuilds `dist/`. Before publishing, `npm run release-check` must pass.
 
-## License
-
-Copyright Lorenzo Massaia. Mil-AI is free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Commercial use requires a separate license: see [COMMERCIAL.md](COMMERCIAL.md).
+Bug reports and suggestions are welcome: see CONTRIBUTING.md in the repository.

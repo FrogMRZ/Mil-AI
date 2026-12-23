@@ -1,0 +1,5 @@
+{
+  "name": "mil-ai",
+  "version": "0.1.0",
+  "description": "Chain of command and tickets for coding agents: who commands whom, and who may use a shared resource now."
+}

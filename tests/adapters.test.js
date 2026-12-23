@@ -196,3 +196,27 @@ test("hook filters use only what every platform's expressions support", () => {
     assert.doesNotMatch(fs.readFileSync(file, "utf8"), /\(\?/, name);
   }
 });
+
+describe("mistral-vibe specifics", () => {
+  const vibe = platforms.find((item) => item.name === "mistral-vibe");
+  test("a copied session is a General of its own, not a subagent", async (t) => {
+    const box = sandbox(t);
+    await vibe.event(box, "session", {}, {});
+    assert.match((await vibe.event(box, "session", { session: "copy" }, { parent: "s1" })).context, /You are the General/);
+    assert.equal((await vibe.event(box, "before", { session: "copy" }, { parent: "s1", tool: vibe.tools.spawn(order()), call: "c1" })).denied, false);
+  });
+});
+
+describe("gemini-cli specifics", () => {
+  const gemini = platforms.find((item) => item.name === "gemini-cli");
+  test("one Soldier at a time; its report is the result of the call", async (t) => {
+    const box = sandbox(t);
+    const me = codeIn((await gemini.event(box, "session", {}, {})).context);
+    const [first, second] = [gemini.tools.spawn(order()), gemini.tools.spawn(order({ "ORDER ID": "task-2" }))];
+    assert.equal((await gemini.event(box, "before", {}, { tool: first })).denied, false);
+    assert.match((await gemini.event(box, "before", {}, { tool: second })).reason, /only one works at a time. Wait for "task-1"/);
+    assert.match((await gemini.event(box, "after", {}, { tool: first, response: report() })).context, /reported on "task-1": completed/);
+    assert.equal((await gemini.event(box, "before", {}, { tool: second })).denied, false);
+    assert.match((await command(box, gemini, {}, `judge --me ${me} --order task-1 --verdict accepted --evidence "ran it"`)).stdout, /is accepted/);
+  });
+});

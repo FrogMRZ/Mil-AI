@@ -95,4 +95,44 @@ const grok = {
   },
 };
 
-module.exports = { platforms: [codex, antigravity, grok], root };
+const vibe = {
+  name: "mistral-vibe", levels: 1,
+  tools: {
+    shell: (command) => ["file_system.bash", { command, timeout_seconds: 30 }],
+    write: (file) => ["file_system.edit", { file_path: file, old_string: "a", new_string: "b" }],
+    external: (server, tool, args) => [`mcp_${server}.${tool}`, args],
+    spawn: (prompt) => ["agents.spawn", { name: "worker", message: prompt }],
+    free: ["vibe.todo", {}],
+  },
+  async event(box, name, who, extra) {
+    const names = { before: "pre_tool", after: "post_tool", start: "pre_agent", stop: "post_agent", session: "session_start", end: "session_end" };
+    const parent = who.session || "s1";
+    const [tool, input] = extra.tool || [];
+    const output = await call(box, "mistral-vibe", { session_id: who.agent || parent, parent_session_id: who.agent ? parent : extra.parent || null, transcript_path: "", cwd: box.project, hook_event_name: names[name],
+      ...(tool && { tool_name: tool, tool_call_id: extra.call, tool_input: input }), ...(name === "after" && { tool_status: "success", tool_output: {}, tool_output_text: "", tool_error: null, duration_ms: 0 }),
+      ...(name === "session" && { source: extra.parent ? "fork" : "startup", agent_name: "vibe", model: "m" }), ...(name === "stop" && { agent_name: "x", turn_id: "t", response_text: extra.message }), ...(name === "start" && { agent_name: "x", turn_id: "t", prompt: "p" }) });
+    const specific = output.hook_specific_output || {};
+    return { denied: output.decision === "deny", reason: output.reason || "", context: specific.additional_context || "", command: specific.tool_input && specific.tool_input.command };
+  },
+};
+
+const gemini = {
+  name: "gemini-cli", levels: 1, identifiesAgents: false,
+  tools: {
+    shell: (command) => ["run_shell_command", { command }],
+    write: (file) => ["replace", { file_path: file, instruction: "x", old_string: "a", new_string: "b" }],
+    external: (server, tool, args) => [`mcp_${server}_${tool}`, args],
+    spawn: (prompt) => ["invoke_agent", { agent_name: "generalist", prompt }],
+    free: ["write_todos", { todos: [] }],
+  },
+  async event(box, name, who, extra) {
+    const names = { before: "BeforeTool", after: "AfterTool", session: "SessionStart", prompt: "BeforeAgent" };
+    const [tool, input] = extra.tool || [];
+    const output = await call(box, "gemini-cli", { session_id: who.session || "s1", transcript_path: "", cwd: box.project, hook_event_name: names[name], timestamp: "",
+      ...(tool && { tool_name: tool, tool_input: input }), ...(name === "after" && { tool_response: { llmContent: extra.response || "", returnDisplay: "" } }), ...(name === "session" && { source: "startup" }), ...(name === "prompt" && { prompt: "p" }) });
+    const specific = output.hookSpecificOutput || {};
+    return { denied: output.decision === "deny", reason: output.reason || "", context: specific.additionalContext || "", command: specific.tool_input && specific.tool_input.command };
+  },
+};
+
+module.exports = { platforms: [codex, antigravity, grok, vibe, gemini], root };

@@ -18,7 +18,8 @@ function run(adapter, input) {
   if (!event || !event.event) return null;
   const engine = require("./engine").create(require("./config").load().levels(adapter.platform, adapter.levels()));
   try {
-    return adapter.answer(engine.handle({ platform: adapter.platform, ...event }), event, input);
+    const resolved = engine.resolve({ platform: adapter.platform, ...event });
+    return adapter.answer(engine.handle(resolved), resolved, input);
   } finally {
     engine.store.close();
   }

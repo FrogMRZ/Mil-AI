@@ -132,7 +132,7 @@ function create(store, config, levels) {
   }
 
   function bindCall(who, callId, agentId) {
-    const order = store.get("SELECT * FROM agents WHERE session = ? AND call_id = ?", who.session, callId);
+    const order = store.get("SELECT * FROM agents WHERE session = ? AND call_id = ? ORDER BY created DESC", who.session, callId);
     if (order && agentId && order.key !== keyOf({ ...who, agent: agentId })) bind(order, keyOf({ ...who, agent: agentId }));
     return order;
   }

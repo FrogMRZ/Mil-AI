@@ -1,7 +1,15 @@
 {
   "name": "mil-ai",
-  "owner": { "name": "Lorenzo Massaia" },
+  "owner": {
+    "name": "Lorenzo Massaia"
+  },
+  "description": "Mil-AI: chain of command and tickets for coding agents.",
   "plugins": [
-    { "name": "mil-ai", "source": "./dist/claude-code", "description": "Chain of command and tickets for coding agents.", "license": "PolyForm-Noncommercial-1.0.0" }
+    {
+      "name": "mil-ai",
+      "source": "./dist/claude-code",
+      "description": "Chain of command and tickets for coding agents.",
+      "license": "PolyForm-Noncommercial-1.0.0"
+    }
   ]
 }

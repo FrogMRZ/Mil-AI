@@ -1,0 +1,78 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "mil-ai",
+            "command": "node \"${extensionPath}${/}hook.js\"",
+            "timeout": 120000
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "mil-ai",
+            "command": "node \"${extensionPath}${/}hook.js\"",
+            "timeout": 120000
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "mil-ai",
+            "command": "node \"${extensionPath}${/}hook.js\"",
+            "timeout": 120000
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "mil-ai",
+            "command": "node \"${extensionPath}${/}hook.js\"",
+            "timeout": 120000
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "^(run_shell_command|write_file|replace|invoke_agent|mcp_.*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "name": "mil-ai",
+            "command": "node \"${extensionPath}${/}hook.js\"",
+            "timeout": 120000
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "^(run_shell_command|write_file|replace|invoke_agent|mcp_.*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "name": "mil-ai",
+            "command": "node \"${extensionPath}${/}hook.js\"",
+            "timeout": 120000
+          }
+        ]
+      }
+    ]
+  }
+}

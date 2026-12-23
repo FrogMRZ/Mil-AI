@@ -6,6 +6,7 @@
   "engines": { "node": ">=22.13" },
   "scripts": {
     "build": "node scripts/build.js",
+    "release-check": "node scripts/release-check.js",
     "test": "node scripts/build.js && node --test \"tests/*.test.js\""
   }
 }
