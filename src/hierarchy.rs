@@ -2,7 +2,7 @@
 
 use crate::config::{ranks_in_use, Config};
 use crate::store::Store;
-use crate::util::{clip, re, refuse, Res};
+use crate::util::{clip, one_line, re, refuse, Res};
 use rusqlite::Row;
 use std::collections::HashMap;
 
@@ -450,7 +450,7 @@ impl Ranks<'_> {
             }
             let open = self.store.all("SELECT * FROM agents WHERE superior = ? AND problems_open = 1", &[&agent_row.code], agent)?;
             if !open.is_empty() && is_nothing(field("PROBLEMS")) {
-                let list = open.iter().map(|item| format!("{}: {}", item.order(), item.problems.as_deref().unwrap_or(""))).collect::<Vec<_>>().join(" | ");
+                let list = open.iter().map(|item| format!("{}: {}", item.order(), one_line(item.problems.as_deref().unwrap_or("")))).collect::<Vec<_>>().join(" | ");
                 return Ok(Some(format!("PROBLEMS says there are none, but these are still open and must be passed up: {list}")));
             }
         }
@@ -487,7 +487,7 @@ impl Ranks<'_> {
                     let problems = item.problems.as_deref().unwrap_or("none");
                     let has_problems = !is_nothing(problems);
                     if has_problems && !matches!(with.problems, Some("open" | "resolved")) {
-                        return refuse(format!("The report lists problems: {problems}\nAdd --problems resolved or --problems open. Open ones must appear in your own report."));
+                        return refuse(format!("The report lists problems: {}\nAdd --problems resolved or --problems open. Open ones must appear in your own report.", one_line(problems)));
                     }
                     self.store.run("UPDATE agents SET problems_open = ? WHERE code = ?", &[&(has_problems && with.problems == Some("open")), &item.code])?;
                 }
@@ -518,8 +518,8 @@ impl Ranks<'_> {
     fn describe(&self, item: &Agent) -> Res<String> {
         let what = match item.kind.as_str() {
             "general" => format!("session on {}{}", item.platform, item.project.as_ref().map_or(String::new(), |project| format!(", {project}"))),
-            "service" => format!("service agent {}", item.agent_type.as_deref().unwrap_or("")).trim().to_string(),
-            _ => format!("{}: {}", item.order(), clip(item.task.as_deref().unwrap_or("").lines().next().unwrap_or(""), 80)),
+            "service" => format!("service agent {}", one_line(item.agent_type.as_deref().unwrap_or(""))).trim().to_string(),
+            _ => format!("{}: {}", item.order(), one_line(&clip(item.task.as_deref().unwrap_or("").lines().next().unwrap_or(""), 80))),
         };
         let outcome = item.outcome.as_ref().map_or(String::new(), |outcome| format!(" ({outcome})"));
         let start = self.store.time("%H:%M", item.started.unwrap_or(item.created), true)?;

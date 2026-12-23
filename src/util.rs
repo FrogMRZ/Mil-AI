@@ -59,8 +59,41 @@ pub fn clip(text: &str, length: usize) -> String {
     text.chars().take(length).collect()
 }
 
+// What one agent writes is read by others. It must never look like a notice of Mil-AI, nor give orders to a terminal.
+
+/// Text without the invisible characters that move the cursor, change colours or reverse the reading order.
+pub fn clean(text: &str) -> String {
+    text.replace("\r\n", "\n").chars().filter_map(|item| match item {
+        '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}' => Some('\n'),
+        '\n' | '\t' => Some(item),
+        '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => None,
+        _ => (!item.is_control()).then_some(item),
+    }).collect()
+}
+
+/// The mark of Mil-AI's own notices belongs only to them.
+pub fn unsigned(text: &str) -> String {
+    re(r"(?i)\[\s*mil-ai\s*\]").replace_all(&clean(text), "(mil-ai)").into_owned()
+}
+
 pub fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    unsigned(text).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Several lines of an agent's text, each marked as its own.
+pub fn quote(text: &str) -> String {
+    unsigned(text).split('\n').map(|line| format!("> {line}")).collect::<Vec<_>>().join("\n")
+}
+
+/// Refuses a name for a resource or a tool that is not plain: it is shown to other agents, inside commands too.
+pub fn plain_name(name: &str) -> Res<&str> {
+    if name != one_line(name) || name.chars().count() > 300 {
+        return refuse("A name must be one short line of plain text.");
+    }
+    if !name.starts_with("file:") && name.contains(['"', '$', '`']) {
+        return refuse("A name cannot contain quotes, dollar signs or backticks.");
+    }
+    Ok(name)
 }
 
 /// The text under a key, or "" when it is missing or not text.
@@ -177,7 +210,8 @@ pub fn canonical(path: &Path) -> String {
         existing = parent;
     }
     existing.extend(rest.iter().rev());
-    let full = existing.to_string_lossy().replace('\\', "/");
+    // On macOS and Linux a file's name may contain line breaks, and other agents will read it.
+    let full = clean(&existing.to_string_lossy().replace('\\', "/")).replace('\n', "?");
     if cfg!(any(windows, target_os = "macos")) {
         full.to_lowercase()
     } else {

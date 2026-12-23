@@ -101,10 +101,10 @@ fn main() {
     let result = command(&args, &mut lines);
     for line in &lines {
         // A reader that closed early is not an error.
-        let _ = writeln!(std::io::stdout(), "{line}");
+        let _ = writeln!(std::io::stdout(), "{}", util::clean(line));
     }
     if let Err(error) = result {
-        eprintln!("[Mil-AI] {error}");
+        eprintln!("[Mil-AI] {}", util::clean(&error.to_string()));
         std::process::exit(1);
     }
 }

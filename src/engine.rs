@@ -6,7 +6,7 @@ use crate::event::{Decision, Event, Kind, Moment};
 use crate::hierarchy::{Agent, Identity, Order, Ranks, ACTIVE, REPORT_FIELDS};
 use crate::store::{home, private_file, private_folder, read_json, write_json, Store};
 use crate::tickets::{Answer, Queue};
-use crate::util::{broken, re, refuse, shell_path, text, truthy, Fail, Res};
+use crate::util::{broken, clean, one_line, quote, re, refuse, shell_path, text, truthy, Fail, Res};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -86,13 +86,13 @@ fn after_option<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 }
 
 fn allow(context: Vec<String>) -> Decision {
-    Decision { context: context.into_iter().filter(|item| !item.is_empty()).collect::<Vec<_>>().join("\n\n"), ..Decision::default() }
+    Decision { context: clean(&context.into_iter().filter(|item| !item.is_empty()).collect::<Vec<_>>().join("\n\n")), ..Decision::default() }
 }
 
 fn deny(reason: impl AsRef<str>, context: Vec<String>) -> Decision {
     let mut lines = vec![format!("[Mil-AI] {}", reason.as_ref())];
     lines.extend(context.into_iter().filter(|item| !item.is_empty()));
-    Decision { block: true, reason: lines.join("\n\n"), ..Decision::default() }
+    Decision { block: true, reason: clean(&lines.join("\n\n")), ..Decision::default() }
 }
 
 impl Engine {
@@ -142,7 +142,11 @@ impl Engine {
                 Ok(())
             })?;
         }
-        lines.extend(inbox.iter().map(|(_, sender, body)| format!("[Mil-AI] Message from {sender}:\n{body}")));
+        lines.extend(inbox.iter().map(|(_, sender, body)| if sender == "Mil-AI" {
+            format!("[Mil-AI] Message from Mil-AI:\n{body}")
+        } else {
+            format!("[Mil-AI] Message written by {sender}, not by Mil-AI:\n{}", quote(body))
+        }));
         for item in &reports {
             lines.push(format!("[Mil-AI] {} {} reported on \"{}\": {}. Compare it with DONE WHEN, check one concrete piece of evidence yourself, then judge:\n\
                 {command} judge --me {} --order {} --verdict accepted --evidence \"what you checked\"",
@@ -233,6 +237,10 @@ impl Engine {
 
     fn before_own_command(&self, event: &Event, who: &Identity, args: &[String]) -> Res<Decision> {
         let name = args.first().map_or("", String::as_str);
+        // With an option first, this check and the command itself could disagree on which command it is.
+        if name.starts_with('-') {
+            return Ok(deny(format!("Write the command first, then its options: {} help", self.command), vec![]));
+        }
         if name == "enlist" {
             return match self.ranks().enlist(&event.who, after_option(args, "--order").unwrap_or("")) {
                 Ok(agent) => self.approve(event, args, vec![self.briefing(&agent)?]),
@@ -277,7 +285,7 @@ impl Engine {
                 }
             }
             let id = self.store.random(8)?;
-            private_file(&folder.join(format!("{id}.json")), json!({ "code": i32::from(result.is_err()), "text": lines.join("\n") }).to_string().as_bytes())?;
+            private_file(&folder.join(format!("{id}.json")), json!({ "code": i32::from(result.is_err()), "text": clean(&lines.join("\n")) }).to_string().as_bytes())?;
             // The shell that will run it is the one the agent wrote for.
             let ampersand = if cfg!(windows) && event.command.trim_start().starts_with('&') { "& " } else { "" };
             decision.command = Some(format!("{ampersand}\"{}\" result {id}", program()));
@@ -385,12 +393,12 @@ impl Engine {
             }
         }
         let action = facts.action.as_deref();
-        let start = format!("{} assess --me {} --tool \"{}\"{}", self.command, me.code, event.tool, action.map_or(String::new(), |item| format!(" --action \"{item}\"")));
+        let start = format!("{} assess --me {} --tool \"{}\"{}", self.command, me.code, one_line(&event.tool), action.map_or(String::new(), |item| format!(" --action \"{item}\"")));
         let known = if names.is_empty() { String::new() } else { format!("\nIf it acts on one of these, use the same resource: {}", names.join(", ")) };
         Ok(deny(format!("\"{}{}\" has never been used in this project, so nobody knows whether two agents can use it at the same time. Decide once for everyone, then try again.\n\
             Exclusive if it changes something shared or controls a program that is open only once; free if it only reads or every agent has its own copy. When in doubt: exclusive.\n\
             {start} --access exclusive --resource \"short name of the program or thing\" --reason \"why\"\n\
-            {start} --access free --reason \"why\"{known}", event.tool, action.map_or(String::new(), |item| format!(" / {item}"))), vec![]))
+            {start} --access free --reason \"why\"{known}", one_line(&event.tool), action.map_or(String::new(), |item| format!(" / {item}"))), vec![]))
     }
 
     fn after(&self, event: &Event) -> Res<Decision> {

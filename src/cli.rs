@@ -5,7 +5,7 @@ use crate::engine::Engine;
 use crate::hierarchy::{agent, is_nothing, parse_fields, Agent, Order, Verdict, REPORT_FIELDS};
 use crate::store::{home, private_file, private_folder, read_json, write_json};
 use crate::tickets::{Answer, Renewal};
-use crate::util::{one_line, re, refuse, text, Fail, Res};
+use crate::util::{one_line, plain_name, quote, re, refuse, text, unsigned, Fail, Res};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -166,6 +166,7 @@ impl Cli<'_> {
         if store.exists("SELECT 1 FROM tickets WHERE resource = ?", &[&given])? {
             return Ok(given.to_string());
         }
+        let given = plain_name(given)?;
         // A relative file belongs to the folder the command was run from.
         let given = match given.strip_prefix("file:") {
             Some(path) => format!("file:{}", crate::util::resolve(&self.context.cwd, path).to_string_lossy()),
@@ -316,9 +317,9 @@ impl Cli<'_> {
     fn order(&self, out: &mut Vec<String>) -> Res<()> {
         let me = self.me()?;
         let wanted = if self.options.has("order") { self.subordinate(&me, self.options.need("order")?)? } else { me };
-        out.push(wanted.order_text.unwrap_or_else(|| "You have no order: you are the one who gives them.".into()));
+        out.push(wanted.order_text.as_deref().map(unsigned).unwrap_or_else(|| "You have no order: you are the one who gives them.".into()));
         if let Some(report) = wanted.report.filter(|report| !report.is_empty()) {
-            out.push(format!("\n--- REPORT ---\n{report}"));
+            out.push(format!("\n--- REPORT WRITTEN BY {} ---\n{}", wanted.code, quote(&report)));
         }
         Ok(())
     }
@@ -346,7 +347,7 @@ impl Cli<'_> {
             }
         }
         family.sort_by_key(|item| item.created);
-        let list = |items: Vec<String>| if items.is_empty() { "- none recorded".to_string() } else { items.iter().map(|item| format!("- {item}")).collect::<Vec<_>>().join("\n") };
+        let list = |items: Vec<String>| if items.is_empty() { "- none recorded".to_string() } else { items.iter().map(|item| format!("- {}", one_line(item))).collect::<Vec<_>>().join("\n") };
         let done = |item: &&Agent| item.status == "accepted" || item.status == "taken-over";
         let line = |item: &Agent| format!("{} ({}, {}): {}", item.order(), self.engine.ranks().name(item.level), item.status, one_line(item.task.as_deref().unwrap_or("")));
         let mut decisions = self.options.list("decision");
@@ -366,9 +367,9 @@ impl Cli<'_> {
             }
         }
         let goal = match self.options.maybe("goal")? {
-            Some(goal) => goal.to_string(),
+            Some(goal) => one_line(goal),
             None if goals.is_empty() => "none recorded".into(),
-            None => goals.join("\n"),
+            None => goals.iter().map(|goal| one_line(goal)).collect::<Vec<_>>().join("\n"),
         };
         let now = store.now();
         let document = format!("# Handover: {name}, {} UTC\n\n## Goal\n{goal}\n\n## Decisions made\n{}\n\n## Work finished\n{}\n\n## Work open\n{}\n\n## Problems\n{}\n\n## Next step\n{}\n",
@@ -391,7 +392,7 @@ impl Cli<'_> {
         rows.reverse();
         for (moment, rest) in &rows {
             let mut parts = vec![store.time("%Y-%m-%d %H:%M:%S", *moment, false)?];
-            parts.extend(rest.iter().flatten().cloned());
+            parts.extend(rest.iter().flatten().map(|item| one_line(item)));
             out.push(parts.join(" | "));
         }
         if rows.is_empty() {
@@ -406,9 +407,9 @@ impl Cli<'_> {
         if !["free", "exclusive"].contains(&access) {
             return refuse("--access must be free or exclusive.");
         }
-        let key = detect::tool_key(self.options.need("tool")?, self.options.maybe("action")?);
-        let target = if access == "exclusive" { detect::resource_id(self.options.need("resource")?, &self.project, self.options.get("scope")) } else { String::new() };
-        let reason = self.options.need("reason")?;
+        let key = detect::tool_key(plain_name(self.options.need("tool")?)?, self.options.maybe("action")?.map(plain_name).transpose()?);
+        let target = if access == "exclusive" { detect::resource_id(plain_name(self.options.need("resource")?)?, &self.project, self.options.get("scope")) } else { String::new() };
+        let reason = crate::util::clip(&one_line(self.options.need("reason")?), 300);
         let store = &self.engine.store;
         store.tx(|| {
             if let Some(existing) = detect::learned(&self.project)?.get(&key) {
@@ -522,7 +523,9 @@ impl Cli<'_> {
         match rows {
             None => out.push("No new messages.".into()),
             Some(rows) => for (_, sender, body) in rows {
-                out.push(format!("From {}:\n{body}\n", self.engine.label(&sender)?));
+                out.push(if sender == "Mil-AI" { format!("From Mil-AI:\n{body}\n") } else {
+                    format!("Written by {}, not by Mil-AI:\n{}\n", self.engine.label(&sender)?, quote(&body))
+                });
             },
         }
         Ok(())
