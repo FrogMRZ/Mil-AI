@@ -17,7 +17,7 @@ On first use, the General asks once whether your use is commercial. The answer s
 
 ## Requirements
 
-- Node.js 22.13 or later, available as `node`
+- Node.js 22.13 or later, available as `node`, for the JavaScript version. The Rust version does not need it: see [Choose a version](#choose-a-version)
 - One of the supported platforms
 
 ## Supported platforms
@@ -37,33 +37,47 @@ Mil-AI works in coding agents that run on your computer. It does **not** cover t
 
 ## Installation
 
+### Choose a version
+
+Both versions have the same rules, messages and commands, and share the same data. **Install only one**: with both active, every check would run twice.
+
+| Version | Plugin name | Needs |
+|---|---|---|
+| JavaScript | `mil-ai` | Node.js 22.13 or later |
+| Rust | `mil-ai-rust` | Nothing else on 64-bit Windows, macOS and Linux. Node.js only for Gemini CLI, Git for Windows only for Mistral Vibe on Windows |
+
 ### Claude Code
 
 ```
 /plugin marketplace add FrogMRZ/Mil-AI
+```
+
+Then install the version you chose, with one of these:
+
+```
 /plugin install mil-ai@mil-ai
+/plugin install mil-ai-rust@mil-ai
 ```
 
-Then start a new session. While this repository is private, your Git credentials need access to it.
-
-### Codex
-
-```
-codex plugin marketplace add FrogMRZ/Mil-AI
-```
-
-Install Mil-AI from the plugin list, then open `/hooks`, review its hooks and trust them. Until you do, they do not run. Codex asks again after every update.
+Start a new session afterwards. To change version, uninstall one before installing the other. While this repository is private, your Git credentials need access to it.
 
 ### Other platforms
 
-Download the repository with `git clone https://github.com/FrogMRZ/Mil-AI.git mil-ai`, then:
+The `release` branch holds the ready-made packages, in `js/` and `rust/`. Download it:
+
+```
+git clone --depth 1 --branch release https://github.com/FrogMRZ/Mil-AI.git mil-ai
+```
+
+Then follow your platform's row. The commands are for the JavaScript version: for Rust, write `rust` in place of `js`.
 
 | Platform | Do this |
 |---|---|
-| Antigravity | `agy plugin install ./mil-ai/dist/antigravity` |
-| Grok Build | Nothing, if Mil-AI is already installed in Claude Code: Grok reads the same plugin. Otherwise copy `mil-ai/dist/claude-code` to `~/.grok/plugins/mil-ai` |
-| Mistral Vibe | Copy `mil-ai/dist/mistral-vibe` to `~/.vibe/plugins/mil-ai` |
-| Gemini CLI | `gemini extensions install ./mil-ai/dist/gemini-cli` |
+| Codex | `codex plugin marketplace add ./mil-ai`, then install `mil-ai` or `mil-ai-rust` from the plugin list. Open `/hooks`, review the hooks and trust them: until you do, they do not run. Codex asks again after every update |
+| Antigravity | `agy plugin install ./mil-ai/js/antigravity` |
+| Grok Build | Nothing, if Mil-AI is already installed in Claude Code: Grok reads the same plugin. Otherwise copy `mil-ai/js/claude-code` to `~/.grok/plugins/mil-ai` |
+| Mistral Vibe | Copy `mil-ai/js/mistral-vibe` to `~/.vibe/plugins/mil-ai` |
+| Gemini CLI | `gemini extensions install ./mil-ai/js/gemini-cli` |
 
 Start a new session afterwards.
 
@@ -192,5 +206,7 @@ npm test
 ```
 
 `npm test` also rebuilds `dist/`. Before publishing, `npm run release-check` must pass.
+
+The Rust version is developed in the `rust` branch. `node scripts/release.js <JavaScript folder> <Rust folder> <new folder>` joins the two builds into the content of the `release` branch.
 
 Bug reports and suggestions are welcome: see CONTRIBUTING.md in the repository.

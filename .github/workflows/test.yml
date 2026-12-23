@@ -1,0 +1,38 @@
+# Tests both versions on every system. It starts only by hand: Actions > Test > Run workflow.
+name: Test
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        version: [js, rust]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'rust' && 'rust' || github.ref }}
+      - uses: actions/checkout@v4
+        if: matrix.version == 'rust'
+        with:
+          ref: release
+          path: packages
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: JavaScript version
+        if: matrix.version == 'js'
+        run: npm test
+      # The programs under test are the ones people install, not new ones.
+      - name: Rust version
+        if: matrix.version == 'rust'
+        run: |
+          cp -R packages/rust dist
+          node --test tests/adapters.test.js tests/hierarchy.test.js tests/resources.test.js tests/tickets.test.js
