@@ -14,7 +14,7 @@ const SKIP = new Set([".git", "node_modules", "tests"]);
 function check(root) {
   const problems = [];
   const read = (name) => fs.readFileSync(path.join(root, name), "utf8").replace(/\r\n/g, "\n");
-  const notice = /\n\nRequired Notice: Copyright \d{4} Lorenzo Massaia\n$/;
+  const notice = /\n\nRequired Notice: Copyright \d{4} Lorenzo Massaia \(alias FrogMRZ\)\n$/;
   const license = read("LICENSE.md");
   if (!notice.test(license)) problems.push("LICENSE.md does not end with the required notice line.");
   const text = license.replace(notice, "").replace(/\s+/g, " ").trim();
