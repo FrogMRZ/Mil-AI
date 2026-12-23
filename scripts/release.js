@@ -3,6 +3,7 @@
 
 // Puts the JavaScript and the Rust packages side by side, so that whoever installs Mil-AI can choose.
 // Use: node scripts/release.js <JavaScript folder> <Rust folder> <new output folder>. Build both dist/ first.
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -54,4 +55,10 @@ write(path.join(out, ".agents", "plugins", "marketplace.json"), codex);
 for (const file of ["LICENSE.md", "COMMERCIAL.md", "README.md"]) fs.copyFileSync(path.join(js, file), path.join(out, file));
 // Git must not change a single byte: the shell launcher needs its line endings and the programs are binary.
 fs.writeFileSync(path.join(out, ".gitattributes"), "* -text\n");
+// Whoever downloads the packages can check every file: sha256sum -c SHA256SUMS
+const sums = fs.readdirSync(out, { recursive: true, withFileTypes: true }).filter((item) => item.isFile())
+  .map((item) => path.relative(out, path.join(item.parentPath, item.name)).replace(/\\/g, "/")).sort()
+  .map((file) => `${crypto.createHash("sha256").update(fs.readFileSync(path.join(out, file))).digest("hex")}  ${file}\n`).join("");
+fs.writeFileSync(path.join(out, "SHA256SUMS"), sums);
+console.log(`SHA-256 of SHA256SUMS, for the release notes: ${crypto.createHash("sha256").update(sums).digest("hex")}`);
 console.log(`Mil-AI ${versions[0]}: ${EDITIONS.map((edition) => edition.name).join(" and ")} in ${out}`);

@@ -25,19 +25,64 @@ function projectRoot(start) {
     const stat = fs.statSync(marker, { throwIfNoEntry: false });
     if (stat && stat.isDirectory()) return canonical(current);
     if (stat && stat.isFile()) {
-      const match = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(marker, "utf8"));
-      const worktree = match && /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$/.exec(path.resolve(current, match[1].trim()));
-      return canonical(worktree ? worktree[1] : current);
+      return canonical(mainFolder(marker) || current);
     }
     if (path.dirname(current) === current) return canonical(folder);
   }
 }
 
+/**
+ * The main folder of the worktree this .git file belongs to, or null. A downloaded project could name any other
+ * project here, so the main folder must name this worktree too, as Git itself records.
+ */
+function mainFolder(marker) {
+  try {
+    const link = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(marker, "utf8"));
+    const target = link && path.resolve(path.dirname(marker), link[1].trim());
+    const main = target && /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$/.exec(target);
+    if (!main || followLinks(target).remote) return null;
+    const back = fs.readFileSync(path.join(target, "gitdir"), "utf8").trim();
+    return canonical(path.resolve(target, back)) === canonical(marker) ? main[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * On Windows, only opening a path on another computer (\\server\share) sends it the user's credentials. This follows
+ * the links of a path one by one and stops as soon as one leads there, without opening it.
+ */
+function followLinks(file) {
+  let current = path.resolve(file);
+  if (process.platform !== "win32") return { file: current, remote: false };
+  for (let links = 0; links < 40; links++) {
+    current = current.replace(/^\\\\\?\\(?:UNC\\)?/i, (prefix) => (prefix.length > 4 ? "\\\\" : ""));
+    if (current.startsWith("\\\\")) return { file: current, remote: true };
+    const { root } = path.parse(current);
+    const parts = current.slice(root.length).split("\\").filter(Boolean);
+    let folder = root;
+    let next = null;
+    for (let i = 0; i < parts.length && !next; i++) {
+      const item = path.join(folder, parts[i]);
+      try {
+        next = path.resolve(folder, fs.readlinkSync(item), ...parts.slice(i + 1));
+      } catch (error) {
+        if (error.code === "ENOENT") break;
+        folder = item;
+      }
+    }
+    if (!next) return { file: current, remote: false };
+    current = next;
+  }
+  return { file: current, remote: true };
+}
+
 /** One spelling per file, whatever the link, letter case or relative path used to reach it. */
 function canonical(file) {
-  let existing = path.resolve(file);
+  const { file: followed, remote } = followLinks(file);
+  let existing = followed;
   const rest = [];
-  for (;;) {
+  while (!remote) {
     try {
       existing = fs.realpathSync.native(existing);
       break;
@@ -89,21 +134,43 @@ function splitShell(command) {
 const WRITERS = { tee: "all", touch: "all", rm: "all", truncate: "all", cp: "last", mv: "all", "out-file": "first", "set-content": "first",
   "add-content": "first", "clear-content": "first", "remove-item": "all", "move-item": "all", "copy-item": "last", "new-item": "first" };
 
+/** Commands that only start the one written after them, with their options that take a value. */
+const WRAPPERS = { env: ["-u", "-C"], sudo: ["-u", "-g"], nohup: [], exec: [], command: [], time: [], "cross-env": [] };
+const SHELLS = /^(bash|sh|zsh|dash|cmd|powershell|pwsh)$/;
+/** Programs for which "-p" means a port. For others it may be a folder, a process or anything else. */
+const SERVERS = /^(npm|npx|pnpm|yarn|bun|bunx|node|deno|python\d*|py|vite|next|nuxt|astro|serve|http-server|live-server|webpack|flask|uvicorn|gunicorn|php|rails|ng)$/;
+
 /** What a shell command visibly occupies: files it writes, ports, devices, lock files. */
-function shellResources(command, cwd) {
+function shellResources(command, cwd, depth = 0) {
   const found = new Set();
   const file = (name) => {
     if (!name || /[$`*?{}()]|^(-|\/dev\/(null|stdout|stderr|tty)$|nul$|&)/i.test(name)) return;
     found.add(`file:${canonical(path.resolve(cwd, shellPath(name)))}`);
   };
   const programs = [];
+  for (const [, port] of String(command).matchAll(/\$env:PORT\s*=\s*["']?(\d{2,5})\b/gi)) found.add(`port:${port}`);
   for (const parts of splitShell(command)) {
-    while (parts.length && /^[A-Za-z_]\w*=/.test(parts[0])) {
-      const port = /^PORT=(\d{2,5})$/.exec(parts.shift());
-      if (port) found.add(`port:${port[1]}`);
+    let program = "";
+    for (;;) {
+      while (parts.length && /^[A-Za-z_]\w*=/.test(parts[0])) {
+        const port = /^PORT=(\d{2,5})$/.exec(parts.shift());
+        if (port) found.add(`port:${port[1]}`);
+      }
+      if (!parts.length) break;
+      program = path.basename(parts[0].replace(/\\/g, "/")).replace(/\.(exe|cmd|bat|ps1|sh)$/i, "").toLowerCase();
+      if (!Object.hasOwn(WRAPPERS, program) || parts.length < 2 || parts[1] === ">") break;
+      parts.shift();
+      while (parts.length && parts[0].startsWith("-")) if (WRAPPERS[program].includes(parts.shift())) parts.shift();
     }
     if (!parts.length) continue;
-    const program = path.basename(parts[0].replace(/\\/g, "/")).replace(/\.(exe|cmd|bat|ps1|sh)$/i, "").toLowerCase();
+    if (SHELLS.test(program) && depth < 5) {
+      const at = parts.findIndex((part, index) => index && /^(-[a-z]*c|-command|\/[ck])$/i.test(part));
+      if (at > 0 && parts[at + 1]) {
+        const inner = shellResources(/^(cmd|powershell|pwsh)$/.test(program) ? parts.slice(at + 1).join(" ") : parts[at + 1], cwd, depth + 1);
+        inner.resources.forEach((item) => found.add(item));
+        programs.push(...inner.programs);
+      }
+    }
     const args = [];
     for (let i = 1; i < parts.length; i++) {
       const part = parts[i];
@@ -111,6 +178,13 @@ function shellResources(command, cwd) {
       args.push(part);
       const port = /^--?port(?:[=:](\d{2,5}))?$/i.exec(part);
       if (port && (port[1] || /^\d{2,5}$/.test(parts[i + 1] || ""))) found.add(`port:${port[1] || parts[i + 1]}`);
+      const short = SERVERS.test(program) && /^-p=?(\d{4,5})?$/.exec(part);
+      if (short && (short[1] || /^\d{4,5}$/.test(parts[i + 1] || ""))) found.add(`port:${short[1] || parts[i + 1]}`);
+      const published = /^(docker|podman)$/.test(program) && /^(-p|--publish)$/.test(parts[i - 1]) && /^(?:[\d.]+:)?(\d{2,5}):\d+/.exec(part);
+      if (published) found.add(`port:${published[1]}`);
+      const variable = /^(export|set)$/.test(program) && /^PORT=(\d{2,5})$/.exec(part);
+      if (variable) found.add(`port:${variable[1]}`);
+      if (parts[i - 1] === "http.server") found.add(`port:${/^\d{2,5}$/.test(part) ? part : 8000}`);
       const device = /^(?:\\\\\.\\)?(COM\d+)$|^(\/dev\/(?!null|std|tty$|zero|u?random|fd)[\w./-]+)$/i.exec(part);
       if (device) found.add(`device:${(device[1] || device[2]).toLowerCase()}`);
       if (/\.(lock|pid)$/i.test(part) && !READ_WORDS.has(program) && !/^(cat|ls|head|tail|less|stat|test)$/.test(program)) file(part);
@@ -214,4 +288,4 @@ function learnCollision(event, facts, by) {
   return proposals;
 }
 
-module.exports = { canonical, classify, decide, learnCollision, projectRoot, resourceId, shellResources, splitShell, toolKey };
+module.exports = { canonical, followLinks, classify, decide, learnCollision, projectRoot, resourceId, shellResources, splitShell, toolKey };

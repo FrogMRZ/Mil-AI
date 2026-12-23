@@ -17,8 +17,9 @@ const COMMAND = `node "${CLI}"`;
 function ownCommand(command) {
   const words = [];
   // Only spaces separate words: a line break would start another command. A backslash before a closing quote
-  // and typographic quotes are refused because shells may read them differently from us.
-  const pattern = /[ \t]*(?:"((?:[^"`$\\\u201C-\u201F]|\\(?!["\\]))*)"|'([^'\u2018-\u201B]*)'|([^\s"'`$;&|<>(){}\u2018-\u201F]+))(?=[ \t]|$)/y;
+  // and typographic quotes are refused because shells may read them differently from us. So are wildcards and
+  // comments outside quotes: a wildcard could become the name of a file that looks like an option.
+  const pattern = /[ \t]*(?:"((?:[^"`$\\\u201C-\u201F]|\\(?!["\\]))*)"|'([^'\u2018-\u201B]*)'|([^\s"'`$;&|<>(){}*?[~#\u2018-\u201F]+))(?=[ \t]|$)/y;
   const text = String(command).trim();
   while (pattern.lastIndex < text.length) {
     const match = pattern.exec(text);
@@ -26,8 +27,12 @@ function ownCommand(command) {
     words.push(match[1] ?? match[2] ?? match[3]);
   }
   if (words.length < 2 || !/^node(\.exe)?$/i.test(words[0])) return null;
-  const script = process.platform === "win32" ? words[1].replace(/^\/([a-zA-Z])\//, "$1:/") : words[1];
-  return path.isAbsolute(script) && detect.canonical(script) === detect.canonical(CLI) ? words.slice(2) : null;
+  return spelling(words[1]) === spelling(CLI) ? words.slice(2) : null;
+}
+
+/** Links and ".." are not followed: the shell could follow them to a different file than the one checked here. */
+function spelling(script) {
+  return process.platform === "win32" ? script.replace(/^\/([a-zA-Z])\//, "$1:/").replace(/\\/g, "/").toLowerCase() : script;
 }
 
 const seconds = (until) => Math.max(0, Math.ceil((until - clock.now()) / 1000));
@@ -123,8 +128,11 @@ function create(levels) {
     }
     if (me.unlinked) return deny(unlinkedMessage(me));
     if (event.agent && ["license", "command"].includes(args[0])) return deny(`Only the ${ranks.rankName(0)} may run this command.`);
-    const code = args.includes("--me") ? args[args.indexOf("--me") + 1] : null;
-    if (code && code !== me.code) return deny(`Your code is ${me.code}, not ${code}. No agent acts in the name of another.`);
+    // Both spellings of the option count, wherever they appear.
+    for (const [index, item] of args.entries()) {
+      const code = item === "--me" ? args[index + 1] : item.startsWith("--me=") ? item.slice(5) : undefined;
+      if (code !== undefined && code !== me.code) return deny(`Your code is ${me.code}, not ${code}. No agent acts in the name of another.`);
+    }
     return approve(event, args, []);
   }
 

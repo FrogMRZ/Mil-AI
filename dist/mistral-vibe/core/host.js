@@ -16,6 +16,8 @@ function run(adapter, input) {
   if (major < 22 || (major === 22 && minor < 13)) throw new Error(`Mil-AI needs Node.js 22.13 or later; this is ${process.versions.node}.`);
   const event = adapter.translate(input);
   if (!event || !event.event) return null;
+  // Enough to recognize a collision; searching a huge output would keep the agent waiting.
+  if (event.error) event.error = event.error.slice(0, 20000);
   const engine = require("./engine").create(require("./config").load().levels(adapter.platform, adapter.levels()));
   try {
     const resolved = engine.resolve({ platform: adapter.platform, ...event });

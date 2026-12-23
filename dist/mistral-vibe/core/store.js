@@ -19,6 +19,13 @@ function home() {
   return process.env.MIL_AI_HOME || path.join(os.homedir(), ".mil-ai");
 }
 
+/** Orders and reports are private: other users of this computer must not read them. Windows already protects the home folder. */
+function openHome() {
+  if (process.platform !== "win32") process.umask(0o077);
+  fs.mkdirSync(home(), { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32" && !process.env.MIL_AI_HOME) fs.chmodSync(home(), 0o700);
+}
+
 function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
@@ -104,7 +111,7 @@ function busy(error) {
 
 function open() {
   const { DatabaseSync } = require("node:sqlite");
-  fs.mkdirSync(home(), { recursive: true });
+  openHome();
   const db = new DatabaseSync(path.join(home(), "register.db"));
   db.exec("PRAGMA busy_timeout = 8000");
   for (let attempt = 0; ; attempt++) {

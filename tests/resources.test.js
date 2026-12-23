@@ -78,6 +78,7 @@ test("worktrees of one repository share queues", async (t) => {
   fs.mkdirSync(path.join(box.project, ".git", "worktrees", "tree"), { recursive: true });
   fs.mkdirSync(path.join(tree, "sub"), { recursive: true });
   fs.writeFileSync(path.join(tree, ".git"), `gitdir: ${path.join(box.project, ".git", "worktrees", "tree")}\n`);
+  fs.writeFileSync(path.join(box.project, ".git", "worktrees", "tree", "gitdir"), `${path.join(tree, ".git")}\n`);
   assert.equal(projectRoot(path.join(tree, "sub")), projectRoot(box.project));
 });
 

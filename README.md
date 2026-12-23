@@ -69,6 +69,8 @@ The `release` branch holds the ready-made packages, in `js/` and `rust/`. Downlo
 git clone --depth 1 --branch release https://github.com/FrogMRZ/Mil-AI.git mil-ai
 ```
 
+To check that no file was damaged or changed, run `sha256sum -c --quiet SHA256SUMS` in that folder: no output means that all is well. The programs are not signed.
+
 Then follow your platform's row. The commands are for the JavaScript version: for Rust, write `rust` in place of `js`.
 
 | Platform | Do this |
@@ -141,6 +143,8 @@ If an operation is still running when the turn ends, the turn waits for it, up t
 - Files written by a script are not visible in the command that starts it.
 - A person working by hand, or another computer, is not seen.
 
+**Tickets and ranks are not a security barrier.** They prevent accidents between agents that cooperate. An agent that wants to get around them can, for example by hiding a port inside a variable or a script. What an agent may do on your computer is decided by your platform's permissions.
+
 ## Use
 
 Ask your agent in plain language, for example "show me the chart" or "prepare a handover". The plugin includes four skills:
@@ -194,7 +198,9 @@ Mil-AI keeps its data in `.mil-ai` in your home folder, or in the folder named b
 
 ## Privacy
 
-Mil-AI makes no network calls, collects nothing and has no usage counter. Everything stays in `~/.mil-ai`, including the text of orders and reports.
+Mil-AI makes no network calls, collects nothing and has no usage counter. Everything stays in `~/.mil-ai`, including the text of orders and reports. On macOS and Linux, only your user can read that folder.
+
+On Windows, Mil-AI never opens a path on another computer, such as `\\server\share`, that an agent or a project names: it only compares the text.
 
 ## Development
 
