@@ -15,7 +15,8 @@ test("release check: placeholders, altered license and dependencies stop a relea
   t.after(() => fs.rmSync(copy, { recursive: true, force: true }));
   for (const item of ["src", "Cargo.toml", "Cargo.lock", "THIRD-PARTY.md", "adapters", "skills", "scripts", "dist", "package.json", "LICENSE.md", "COMMERCIAL.md", "CONTRIBUTING.md", "README.md"]) fs.cpSync(path.join(ROOT, item), path.join(copy, item), { recursive: true });
   const edit = (file, change) => fs.writeFileSync(path.join(copy, file), change(fs.readFileSync(path.join(copy, file), "utf8")));
-  edit("COMMERCIAL.md", (text) => text.replace(/\S+(?= with your name or company)/, "COMMERCIAL_CONTACT_EMAIL"));
+  const copies = fs.readdirSync(path.join(copy, "dist")).map((name) => `dist/${name}/COMMERCIAL.md`);
+  for (const file of ["COMMERCIAL.md", ...copies]) edit(file, (text) => text.replace(/\S+(?= with your name or company)/, "COMMERCIAL_CONTACT_EMAIL"));
   assert.ok(check(copy).some((item) => item.startsWith("COMMERCIAL.md still contains COMMERCIAL_CONTACT_EMAIL")));
 
   const everywhere = (folder) => fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((item) => item.isFile() && item.name.endsWith(".md")).forEach((item) => {
