@@ -4,9 +4,9 @@ use crate::config::Config;
 use crate::detect::{self, Access};
 use crate::event::{Decision, Event, Kind, Moment};
 use crate::hierarchy::{Agent, Identity, Order, Ranks, ACTIVE, REPORT_FIELDS};
-use crate::store::{home, read_json, write_json, Store};
+use crate::store::{home, private_file, private_folder, read_json, write_json, Store};
 use crate::tickets::{Answer, Queue};
-use crate::util::{broken, canonical, re, refuse, shell_path, text, truthy, Fail, Res};
+use crate::util::{broken, re, refuse, shell_path, text, truthy, Fail, Res};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -29,7 +29,8 @@ pub fn own_command(command: &str) -> Option<Vec<String>> {
     // PowerShell needs "&" before a quoted program.
     let line = if cfg!(windows) { trimmed.strip_prefix('&').unwrap_or(trimmed) } else { trimmed };
     // Only spaces separate words: a line break would start another command. A backslash before a closing quote
-    // and typographic quotes are refused because shells may read them differently from us.
+    // and typographic quotes are refused because shells may read them differently from us. So are wildcards and
+    // comments outside quotes: a wildcard could become the name of a file that looks like an option.
     let mut words = Vec::new();
     let mut rest = line.chars().peekable();
     loop {
@@ -57,7 +58,7 @@ pub fn own_command(command: &str) -> Option<Vec<String>> {
             _ => {
                 let mut next = Some(first);
                 while let Some(item) = next {
-                    if item.is_whitespace() || "\"'`$;&|<>(){}".contains(item) || ('\u{2018}'..='\u{201F}').contains(&item) {
+                    if item.is_whitespace() || "\"'`$;&|<>(){}*?[~#".contains(item) || ('\u{2018}'..='\u{201F}').contains(&item) {
                         return None;
                     }
                     word.push(item);
@@ -70,12 +71,13 @@ pub fn own_command(command: &str) -> Option<Vec<String>> {
         }
         words.push(word);
     }
-    let called = PathBuf::from(shell_path(words.first()?));
+    // Links and ".." are not followed: the shell could follow them to a different file than the one checked here.
+    let spelling = |path: &str| if cfg!(windows) { shell_path(path).replace('\\', "/").to_lowercase() } else { path.to_string() };
     let own = PathBuf::from(program());
     // On macOS and Linux a small script beside the program chooses the right one for the machine.
     let launcher = own.with_file_name("mil-ai");
-    let called = called.is_absolute().then(|| canonical(&called))?;
-    let matches = called == canonical(&own) || called == canonical(&launcher) || format!("{called}.exe") == canonical(&own);
+    let called = spelling(words.first()?);
+    let matches = called == spelling(&own.to_string_lossy()) || called == spelling(&launcher.to_string_lossy());
     matches.then(|| words.split_off(1))
 }
 
@@ -267,7 +269,7 @@ impl Engine {
                 lines.push(format!("[Mil-AI] {error}"));
             }
             let folder = home()?.join("results");
-            std::fs::create_dir_all(&folder)?;
+            private_folder(&folder)?;
             for old in std::fs::read_dir(&folder)?.flatten() {
                 let age = old.metadata().and_then(|data| data.modified()).ok().and_then(|moment| moment.elapsed().ok());
                 if age.is_some_and(|age| age > Duration::from_secs(3600)) {
@@ -275,7 +277,7 @@ impl Engine {
                 }
             }
             let id = self.store.random(8)?;
-            std::fs::write(folder.join(format!("{id}.json")), json!({ "code": i32::from(result.is_err()), "text": lines.join("\n") }).to_string())?;
+            private_file(&folder.join(format!("{id}.json")), json!({ "code": i32::from(result.is_err()), "text": lines.join("\n") }).to_string().as_bytes())?;
             // The shell that will run it is the one the agent wrote for.
             let ampersand = if cfg!(windows) && event.command.trim_start().starts_with('&') { "& " } else { "" };
             decision.command = Some(format!("{ampersand}\"{}\" result {id}", program()));

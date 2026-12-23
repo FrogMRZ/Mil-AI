@@ -3,7 +3,7 @@
 use crate::detect;
 use crate::engine::Engine;
 use crate::hierarchy::{agent, is_nothing, parse_fields, Agent, Order, Verdict, REPORT_FIELDS};
-use crate::store::{home, read_json, write_json};
+use crate::store::{home, private_file, private_folder, read_json, write_json};
 use crate::tickets::{Answer, Renewal};
 use crate::util::{one_line, re, refuse, text, Fail, Res};
 use serde_json::{json, Value};
@@ -374,9 +374,9 @@ impl Cli<'_> {
         let document = format!("# Handover: {name}, {} UTC\n\n## Goal\n{goal}\n\n## Decisions made\n{}\n\n## Work finished\n{}\n\n## Work open\n{}\n\n## Problems\n{}\n\n## Next step\n{}\n",
             store.time("%Y-%m-%d %H:%M", now, false)?, list(decisions), list(family.iter().filter(done).map(line).collect()),
             list(family.iter().filter(|item| !done(item)).map(line).collect()), list(problems), list(self.options.list("next")));
-        std::fs::create_dir_all(&folder)?;
+        private_folder(&folder)?;
         let file = folder.join(format!("{slug}-{}.md", store.iso(now)?.replace([':', '.'], "-")));
-        std::fs::write(&file, &document)?;
+        private_file(&file, document.as_bytes())?;
         out.push(format!("{document}\nSaved to {}", file.display()));
         Ok(())
     }

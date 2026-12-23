@@ -6,7 +6,6 @@ They also contain [SQLite](https://sqlite.org/copyright.html), which is in the p
 
 | Library | License | Source |
 |---|---|---|
-| ahash 0.8.17 | MIT OR Apache-2.0 | https://github.com/tkaitchuck/ahash |
 | aho-corasick 1.1.5 | Unlicense OR MIT | https://github.com/BurntSushi/aho-corasick |
 | bitflags 2.13.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags |
 | block-buffer 0.10.4 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
@@ -19,56 +18,23 @@ They also contain [SQLite](https://sqlite.org/copyright.html), which is in the p
 | fallible-streaming-iterator 0.1.9 | MIT/Apache-2.0 | https://github.com/sfackler/fallible-streaming-iterator |
 | foldhash 0.2.0 | Zlib | https://github.com/orlp/foldhash |
 | generic-array 0.14.7 | MIT | https://github.com/fizyk20/generic-array.git |
-| hashbrown 0.14.5 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
 | hashbrown 0.17.2 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
-| hashlink 0.9.1 | MIT OR Apache-2.0 | https://github.com/kyren/hashlink |
+| hashlink 0.12.3 | MIT OR Apache-2.0 | https://github.com/djc/hashlink |
 | indexmap 2.15.0 | Apache-2.0 OR MIT | https://github.com/indexmap-rs/indexmap |
 | itoa 1.0.19 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
 | libc 0.2.192 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
-| libsqlite3-sys 0.30.1 | MIT | https://github.com/rusqlite/rusqlite |
+| libsqlite3-sys 0.39.1 | MIT | https://github.com/rusqlite/rusqlite |
 | memchr 2.8.4 | Unlicense OR MIT | https://github.com/BurntSushi/memchr |
-| once_cell 1.21.4 | MIT OR Apache-2.0 | https://github.com/matklad/once_cell |
 | regex 1.13.2 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | regex-automata 0.4.19 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | regex-syntax 0.8.12 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
-| rusqlite 0.32.1 | MIT | https://github.com/rusqlite/rusqlite |
+| rusqlite 0.41.1 | MIT | https://github.com/rusqlite/rusqlite |
 | serde_core 1.0.230 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_json 1.0.157 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 | sha2 0.10.9 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
 | smallvec 1.16.7 | MIT OR Apache-2.0 | https://github.com/smallvec/smallvec |
 | typenum 1.20.1 | MIT OR Apache-2.0 | https://github.com/paholg/typenum |
-| zerocopy 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
 | zmij 1.0.23 | MIT | https://github.com/dtolnay/zmij |
-
-## ahash 0.8.17
-
-```
-Copyright (c) 2018 Tom Kaitchuck
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
 
 ## aho-corasick 1.1.5, memchr 2.8.4
 
@@ -404,7 +370,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## hashbrown 0.14.5, hashbrown 0.17.2
+## hashbrown 0.17.2
 
 ```
 Copyright (c) 2016 Amanieu d'Antras
@@ -434,7 +400,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## hashlink 0.9.1
+## hashlink 0.12.3
 
 ```
 This work is derived in part from the `linked-hash-map` crate, Copyright (c)
@@ -495,7 +461,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## itoa 1.0.19, once_cell 1.21.4, serde_core 1.0.230, serde_json 1.0.157, zmij 1.0.23
+## itoa 1.0.19, serde_core 1.0.230, serde_json 1.0.157, zmij 1.0.23
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -553,10 +519,10 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## libsqlite3-sys 0.30.1, rusqlite 0.32.1
+## libsqlite3-sys 0.39.1, rusqlite 0.41.1
 
 ```
-Copyright (c) 2014-2021 The rusqlite developers
+Copyright (c) 2014 The rusqlite developers
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -663,34 +629,4 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-## zerocopy 0.8.66
-
-```
-Copyright 2023 The Fuchsia Authors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 ```

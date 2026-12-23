@@ -61,6 +61,23 @@ pub fn home() -> Res<PathBuf> {
     }
 }
 
+/// Orders and reports are private: other users of this computer must not read them. Windows already protects the home folder.
+pub fn private_folder(folder: &Path) -> Res<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    Ok(builder.create(folder)?)
+}
+
+pub fn private_file(file: &Path, content: &[u8]) -> Res<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    Ok(std::io::Write::write_all(&mut options.open(file)?, content)?)
+}
+
 pub fn read_json(name: &str) -> Res<Value> {
     let file = home()?.join(name);
     let text = match std::fs::read_to_string(&file) {
@@ -76,7 +93,7 @@ pub fn read_json(name: &str) -> Res<Value> {
 pub fn write_json(name: &str, value: &Value) -> Res<()> {
     let file = home()?.join(name);
     let temporary = home()?.join(format!("{name}.{}.tmp", std::process::id()));
-    std::fs::write(&temporary, serde_json::to_string_pretty(value)? + "\n")?;
+    private_file(&temporary, (serde_json::to_string_pretty(value)? + "\n").as_bytes())?;
     let mut attempt = 0;
     loop {
         match std::fs::rename(&temporary, &file) {
@@ -110,8 +127,18 @@ impl Store {
     }
 
     fn open_in(folder: &Path) -> Res<Store> {
-        std::fs::create_dir_all(folder)?;
-        Store::start(Connection::open(folder.join("register.db"))?)
+        private_folder(folder)?;
+        let file = folder.join("register.db");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            if std::env::var("MIL_AI_HOME").map_or(true, |own| own.is_empty()) {
+                std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))?;
+            }
+            // SQLite gives its other files the permissions of this one.
+            std::fs::OpenOptions::new().append(true).create(true).mode(0o600).open(&file)?;
+        }
+        Store::start(Connection::open(file)?)
     }
 
     fn start(db: Connection) -> Res<Store> {

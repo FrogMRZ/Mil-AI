@@ -22,7 +22,9 @@ use std::io::{Read, Write};
 use util::Res;
 
 fn check(adapter: &Adapter, input: &Value) -> Res<Option<Value>> {
-    let Some(event) = (adapter.translate)(input)? else { return Ok(None) };
+    let Some(mut event) = (adapter.translate)(input)? else { return Ok(None) };
+    // Enough to recognize a collision; searching a huge output would keep the agent waiting.
+    event.error = util::clip(&event.error, 20000);
     let config = Config::load()?;
     let levels = config.levels(adapter.platform, (adapter.levels)());
     let engine = Engine::open(config, adapter.platform, levels)?;

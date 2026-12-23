@@ -2,6 +2,8 @@
 
 use regex::Regex;
 use serde_json::{Map, Value};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
@@ -37,9 +39,20 @@ pub fn broken<T>(text: impl Into<String>) -> Res<T> {
     Err(Fail::Broken(text.into()))
 }
 
-/// A pattern written in this program, which is known to be valid.
+thread_local! {
+    static PATTERNS: RefCell<HashMap<String, Regex>> = RefCell::default();
+}
+
+/// A pattern written in this program, which is known to be valid. Compiling one is slow, so each is kept.
 pub fn re(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("built-in pattern")
+    PATTERNS.with_borrow_mut(|known| {
+        if let Some(ready) = known.get(pattern) {
+            return ready.clone();
+        }
+        let ready = Regex::new(pattern).expect("built-in pattern");
+        known.insert(pattern.to_string(), ready.clone());
+        ready
+    })
 }
 
 pub fn clip(text: &str, length: usize) -> String {
@@ -95,23 +108,66 @@ pub fn resolve(base: &str, path: &str) -> PathBuf {
     full
 }
 
-fn real(path: &Path) -> Option<PathBuf> {
-    let found = std::fs::canonicalize(path).ok()?;
-    let text = found.to_string_lossy();
-    Some(if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
+/// Windows also writes C:\x as \\?\C:\x, and \\server\share as \\?\UNC\server\share.
+fn plain(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
         PathBuf::from(format!(r"\\{share}"))
-    } else if let Some(plain) = text.strip_prefix(r"\\?\") {
-        PathBuf::from(plain)
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
     } else {
-        found
-    })
+        path
+    }
+}
+
+fn real(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path).ok().map(plain)
+}
+
+/// On Windows, only opening a path on another computer (\\server\share) sends it the user's credentials. This follows
+/// the links of a path one by one and stops as soon as one leads there, without opening it. True means another computer.
+pub fn follow_links(path: &Path) -> (PathBuf, bool) {
+    let mut current = resolve(".", &path.to_string_lossy());
+    if !cfg!(windows) {
+        return (current, false);
+    }
+    for _ in 0..40 {
+        current = plain(current);
+        if current.to_string_lossy().replace('/', "\\").starts_with(r"\\") {
+            return (current, true);
+        }
+        let parts: Vec<Component> = current.components().collect();
+        let mut folder = PathBuf::new();
+        let mut next = None;
+        for (index, part) in parts.iter().enumerate() {
+            let item = folder.join(part);
+            if matches!(part, Component::Normal(_)) {
+                match std::fs::read_link(&item) {
+                    Ok(target) => {
+                        let mut full = resolve(&folder.to_string_lossy(), &plain(target).to_string_lossy());
+                        full.extend(&parts[index + 1..]);
+                        next = Some(full);
+                        break;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+                    Err(_) => {}
+                }
+            }
+            folder = item;
+        }
+        match next {
+            Some(full) => current = full,
+            None => return (current, false),
+        }
+    }
+    (current, true)
 }
 
 /// One spelling per file, whatever the link, letter case or relative path used to reach it.
 pub fn canonical(path: &Path) -> String {
-    let mut existing = resolve(".", &path.to_string_lossy());
+    let (mut existing, remote) = follow_links(path);
     let mut rest = Vec::new();
-    loop {
+    while !remote {
         if let Some(found) = real(&existing) {
             existing = found;
             break;

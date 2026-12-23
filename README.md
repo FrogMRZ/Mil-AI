@@ -131,6 +131,8 @@ If an operation is still running when the turn ends, the turn waits for it, up t
 - Files written by a script are not visible in the command that starts it.
 - A person working by hand, or another computer, is not seen.
 
+**Tickets and ranks are not a security barrier.** They prevent accidents between agents that cooperate. An agent that wants to get around them can, for example by hiding a port inside a variable or a script. What an agent may do on your computer is decided by your platform's permissions.
+
 ## Use
 
 Ask your agent in plain language, for example "show me the chart" or "prepare a handover". The plugin includes four skills:
@@ -184,13 +186,15 @@ Mil-AI keeps its data in `.mil-ai` in your home folder, or in the folder named b
 
 ## Privacy
 
-Mil-AI makes no network calls, collects nothing and has no usage counter. Everything stays in `~/.mil-ai`, including the text of orders and reports.
+Mil-AI makes no network calls, collects nothing and has no usage counter. Everything stays in `~/.mil-ai`, including the text of orders and reports. On macOS and Linux, only your user can read that folder.
+
+On Windows, Mil-AI never opens a path on another computer, such as `\\server\share`, that an agent or a project names: it only compares the text.
 
 ## Development
 
 The rules are in `src/`, which knows no platform except in `src/adapters/`. The hooks and manifests of each platform are in `adapters/`. The packages in `dist/` are generated: do not edit them by hand.
 
-You need [Rust](https://rustup.rs) with a C compiler, and Node.js 22 or later for the scripts and tests, which are not part of the plugin.
+You need [Rust](https://rustup.rs) 1.89 or later with a C compiler, and Node.js 22 or later for the scripts and tests, which are not part of the plugin.
 
 ```
 npm run compile          the program for this computer
@@ -198,6 +202,8 @@ npm run compile-all      the programs for every system, with cargo-zigbuild
 npm run build            the packages in dist/, with the programs found
 npm test
 ```
+
+Compile with these commands, not with Cargo directly: they keep the names of your folders out of the programs.
 
 Before publishing, `npm run third-party` lists the libraries inside the programs, and `npm run release-check` must pass.
 

@@ -2,7 +2,7 @@
 
 use crate::event::{Event, Kind};
 use crate::store::{read_json, write_json, Store};
-use crate::util::{broken, canonical, clip, re, resolve, shell_path, text, Res};
+use crate::util::{broken, canonical, clip, follow_links, re, resolve, shell_path, text, Res};
 use regex::Regex;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -47,15 +47,23 @@ pub fn project_root(start: &str) -> String {
             return canonical(current);
         }
         if marker.is_file() {
-            let content = std::fs::read_to_string(&marker).unwrap_or_default();
-            let main = re(r"(?m)^gitdir:\s*(.+?)\s*$").captures(&content).and_then(|part| {
-                let target = resolve(&current.to_string_lossy(), &part[1]).to_string_lossy().into_owned();
-                re(r"^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$").captures(&target).map(|found| found[1].to_string())
-            });
-            return canonical(&main.map_or_else(|| current.to_path_buf(), PathBuf::from));
+            return canonical(&main_folder(&marker).unwrap_or_else(|| current.to_path_buf()));
         }
     }
     canonical(&folder)
+}
+
+/// The main folder of the worktree this .git file belongs to. A downloaded project could name any other project
+/// here, so the main folder must name this worktree too, as Git itself records.
+fn main_folder(marker: &Path) -> Option<PathBuf> {
+    let content = std::fs::read_to_string(marker).ok()?;
+    let target = resolve(&marker.parent()?.to_string_lossy(), &re(r"(?m)^gitdir:\s*(.+?)\s*$").captures(&content)?[1]);
+    let main = re(r"^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$").captures(&target.to_string_lossy()).map(|found| PathBuf::from(&found[1]))?;
+    if follow_links(&target).1 {
+        return None;
+    }
+    let back = std::fs::read_to_string(target.join("gitdir")).ok()?;
+    (canonical(&resolve(&target.to_string_lossy(), back.trim())) == canonical(marker)).then_some(main)
 }
 
 /// Splits a command line into simple commands made of words, respecting quotes.
@@ -118,8 +126,22 @@ fn device(part: &str) -> Option<String> {
     (!ordinary && re(r"^[a-z0-9_./-]+$").is_match(rest)).then_some(name)
 }
 
+/// Commands that only start the one written after them, with their options that take a value.
+const WRAPPERS: &[(&str, &[&str])] = &[("env", &["-u", "-C"]), ("sudo", &["-u", "-g"]), ("nohup", &[]), ("exec", &[]), ("command", &[]), ("time", &[]), ("cross-env", &[])];
+/// Programs for which "-p" means a port. For others it may be a folder, a process or anything else.
+const SERVERS: &str = r"^(npm|npx|pnpm|yarn|bun|bunx|node|deno|python[0-9]*|py|vite|next|nuxt|astro|serve|http-server|live-server|webpack|flask|uvicorn|gunicorn|php|rails|ng)$";
+
+fn program_name(path: &str) -> String {
+    let name = path.replace('\\', "/").trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string();
+    re(r"(?i)\.(exe|cmd|bat|ps1|sh)$").replace(&name, "").to_lowercase()
+}
+
 /// What a shell command visibly occupies: files it writes, ports, devices, lock files. Then the programs it runs.
 pub fn shell_resources(command: &str, cwd: &str) -> (Vec<String>, Vec<String>) {
+    inspect(command, cwd, 0)
+}
+
+fn inspect(command: &str, cwd: &str, depth: usize) -> (Vec<String>, Vec<String>) {
     let mut found: Vec<String> = Vec::new();
     let mut programs = Vec::new();
     let mut add = |item: String| if !found.contains(&item) { found.push(item) };
@@ -127,15 +149,46 @@ pub fn shell_resources(command: &str, cwd: &str) -> (Vec<String>, Vec<String>) {
     let file = |name: Option<&String>| name.filter(|item| !item.is_empty() && !not_a_file.is_match(item)).map(|item| format!("file:{}", canonical(&resolve(cwd, &shell_path(item)))));
     let port = re(r"(?i)^--?port(?:[=:]([0-9]{2,5}))?$");
     let number = re("^[0-9]{2,5}$");
+    let long_number = re("^[0-9]{4,5}$");
+    let assignment = re(r"^[A-Za-z_]\w*=");
+    let lock = re(r"(?i)\.(lock|pid)$");
+    let short = re("^-p=?([0-9]{4,5})?$");
+    let published = re(r"^(?:[0-9.]+:)?([0-9]{2,5}):[0-9]+");
+    for found in re(r#"(?i)\$env:PORT\s*=\s*["']?([0-9]{2,5})\b"#).captures_iter(command) {
+        add(format!("port:{}", &found[1]));
+    }
     for mut parts in split_shell(command) {
-        while parts.first().is_some_and(|item| re(r"^[A-Za-z_]\w*=").is_match(item)) {
-            if let Some(value) = parts.remove(0).strip_prefix("PORT=").filter(|value| number.is_match(value)) {
-                add(format!("port:{value}"));
+        let mut program = String::new();
+        loop {
+            while parts.first().is_some_and(|item| assignment.is_match(item)) {
+                if let Some(value) = parts.remove(0).strip_prefix("PORT=").filter(|value| number.is_match(value)) {
+                    add(format!("port:{value}"));
+                }
+            }
+            let Some(first) = parts.first() else { break };
+            program = program_name(first);
+            let Some((_, with_value)) = WRAPPERS.iter().find(|(name, _)| *name == program) else { break };
+            if parts.len() < 2 || parts[1] == ">" {
+                break;
+            }
+            parts.remove(0);
+            while parts.first().is_some_and(|item| item.starts_with('-')) {
+                if with_value.contains(&parts.remove(0).as_str()) && !parts.is_empty() {
+                    parts.remove(0);
+                }
             }
         }
         let Some(first) = parts.first() else { continue };
-        let program = first.replace('\\', "/").trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string();
-        let program = re(r"(?i)\.(exe|cmd|bat|ps1|sh)$").replace(&program, "").to_lowercase();
+        if depth < 5 && ["bash", "sh", "zsh", "dash", "cmd", "powershell", "pwsh"].contains(&program.as_str()) {
+            let at = parts.iter().skip(1).position(|part| re(r"(?i)^(-[a-z]*c|-command|/[ck])$").is_match(part)).map(|index| index + 2);
+            if let Some(rest) = at.and_then(|at| parts.get(at..)).filter(|rest| !rest.is_empty()) {
+                let whole = ["cmd", "powershell", "pwsh"].contains(&program.as_str());
+                let inner = inspect(&if whole { rest.join(" ") } else { rest[0].clone() }, cwd, depth + 1);
+                inner.0.into_iter().for_each(&mut add);
+                programs.extend(inner.1);
+            }
+        }
+        let server = re(SERVERS).is_match(&program);
         let mut args: Vec<&String> = Vec::new();
         if first == ">" {
             file(parts.get(1)).into_iter().for_each(&mut add);
@@ -154,9 +207,23 @@ pub fn shell_resources(command: &str, cwd: &str) -> (Vec<String>, Vec<String>) {
                 let value = hit.get(1).map(|item| item.as_str()).or_else(|| parts.get(i).map(String::as_str).filter(|next| number.is_match(next)));
                 value.map(|item| format!("port:{item}")).into_iter().for_each(&mut add);
             }
+            if let Some(hit) = short.captures(part).filter(|_| server) {
+                let value = hit.get(1).map(|item| item.as_str()).or_else(|| parts.get(i).map(String::as_str).filter(|next| long_number.is_match(next)));
+                value.map(|item| format!("port:{item}")).into_iter().for_each(&mut add);
+            }
+            let previous = parts[i - 2].as_str();
+            if ["docker", "podman"].contains(&program.as_str()) && ["-p", "--publish"].contains(&previous) {
+                published.captures(part).map(|hit| format!("port:{}", &hit[1])).into_iter().for_each(&mut add);
+            }
+            if ["export", "set"].contains(&program.as_str()) {
+                part.strip_prefix("PORT=").filter(|value| number.is_match(value)).map(|value| format!("port:{value}")).into_iter().for_each(&mut add);
+            }
+            if previous == "http.server" {
+                add(format!("port:{}", if number.is_match(part) { part } else { "8000" }));
+            }
             device(part).map(|item| format!("device:{item}")).into_iter().for_each(&mut add);
             let reader = READ_WORDS.contains(&program.as_str()) || ["cat", "ls", "head", "tail", "less", "stat", "test"].contains(&program.as_str());
-            if re(r"(?i)\.(lock|pid)$").is_match(part) && !reader {
+            if lock.is_match(part) && !reader {
                 file(Some(part)).into_iter().for_each(&mut add);
             }
         }

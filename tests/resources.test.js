@@ -77,6 +77,7 @@ test("worktrees of one repository share queues", async (t) => {
   fs.mkdirSync(path.join(box.project, ".git", "worktrees", "tree"), { recursive: true });
   fs.mkdirSync(path.join(tree, "sub"), { recursive: true });
   fs.writeFileSync(path.join(tree, ".git"), `gitdir: ${path.join(box.project, ".git", "worktrees", "tree")}\n`);
+  fs.writeFileSync(path.join(box.project, ".git", "worktrees", "tree", "gitdir"), `${path.join(tree, ".git")}\n`);
   const [me, other] = await sessions(box);
   assert.match((await cli(box, "ticket", "take", "--me", me, "--resource", "studio")).stdout, /is yours/);
   assert.match((await cli({ ...box, project: path.join(tree, "sub") }, "ticket", "take", "--me", other, "--resource", "studio")).stdout, /position 1/);

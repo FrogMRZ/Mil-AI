@@ -7,8 +7,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "compile": "cargo build --release",
-    "compile-all": "cargo zigbuild --release --target x86_64-pc-windows-gnu --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl --target x86_64-apple-darwin --target aarch64-apple-darwin",
+    "compile": "node scripts/compile.js",
+    "compile-all": "node scripts/compile.js --all",
     "third-party": "node scripts/third-party.js",
     "build": "node scripts/build.js",
     "release-check": "node scripts/release-check.js",

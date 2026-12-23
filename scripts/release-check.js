@@ -11,6 +11,11 @@ const path = require("node:path");
 const OFFICIAL_LICENSE = "5a8c01b594ed382352228ff35852cfd03575600027949beceff63c6c10dd3677";
 const SKIP = new Set([".git", "node_modules", "tests", "target", "bin"]);
 
+/** Folders of whoever compiled the programs, which would reveal the name of a user. */
+function personalFolders(file) {
+  return [...new Set(fs.readFileSync(file, "latin1").match(/[A-Z]:[\\/]+Users[\\/]+\w[\w .-]*|\/Users\/\w[\w.-]*\/|\/home\/\w[\w.-]*\/\.?\w/gi) || [])];
+}
+
 function check(root) {
   const problems = [];
   const read = (name) => fs.readFileSync(path.join(root, name), "utf8").replace(/\r\n/g, "\n");
@@ -46,7 +51,9 @@ function check(root) {
   }
   for (const name of fs.readdirSync(path.join(root, "dist"))) {
     for (const program of ["mil-ai", "mil-ai.exe", "mil-ai-linux-x64", "mil-ai-linux-arm64", "mil-ai-macos-x64", "mil-ai-macos-arm64"]) {
-      if (!fs.existsSync(path.join(root, "dist", name, "bin", program))) problems.push(`dist/${name}/bin/${program} is missing: compile for every system.`);
+      const file = path.join(root, "dist", name, "bin", program);
+      if (!fs.existsSync(file)) problems.push(`dist/${name}/bin/${program} is missing: compile for every system.`);
+      else if (personalFolders(file).length) problems.push(`dist/${name}/bin/${program} contains a personal folder (${personalFolders(file)[0]}): compile with npm run compile-all.`);
     }
     for (const file of ["LICENSE.md", "COMMERCIAL.md", "README.md", "THIRD-PARTY.md"]) {
       const copy = path.join(root, "dist", name, file);
