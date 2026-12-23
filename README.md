@@ -28,7 +28,7 @@ It works through the platform's hooks, runs locally and has no npm dependencies.
 ### Claude Code
 
 ```
-/plugin marketplace add FrogMRZ/Mil-Claude
+/plugin marketplace add FrogMRZ/Mil-AI
 /plugin install mil-ai@mil-ai
 ```
 
