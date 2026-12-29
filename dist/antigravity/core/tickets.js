@@ -3,6 +3,9 @@
 
 const { clock } = require("./store");
 
+/** Agents wondered whether they still held a resource, and reported it as a problem. */
+const ending = (kind) => (kind === "auto" ? " The ticket is for one action only and is released automatically when that action ends." : "");
+
 /**
  * One queue per resource. Ticket states:
  *   waiting  in the queue
@@ -120,7 +123,7 @@ function create(store, config) {
       } else if (kind === "kept") {
         store.run("UPDATE tickets SET kind = 'kept' WHERE id = ?", mine.id);
       }
-      return { granted: false, resource, why: "queued", turn, position: position(mine) };
+      return { granted: false, resource, why: "queued", turn, position: position(mine), kind: mine.kind };
     });
   }
 
@@ -232,4 +235,4 @@ function create(store, config) {
   return { finish, forgetOperations, look, pending, release, releaseAll, renew, request, status, take };
 }
 
-module.exports = { create };
+module.exports = { create, ending };

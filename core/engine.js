@@ -62,7 +62,7 @@ function create(levels) {
       ? `[Mil-AI] Your time on "${ticket.resource}" is over. Do you still need it? Answer within ${seconds(ticket.expires)} seconds; no answer counts as no.\n`
         + `Yes, back of the queue: ${COMMAND} ticket renew --me ${me.code} --resource "${ticket.resource}"\n`
         + `No: ${COMMAND} ticket release --me ${me.code} --resource "${ticket.resource}"`
-      : `[Mil-AI] It is your turn on "${ticket.resource}". Use it within ${seconds(ticket.expires)} seconds or the turn passes on.`);
+      : `[Mil-AI] It is your turn on "${ticket.resource}". Use it within ${seconds(ticket.expires)} seconds or the turn passes on.${tickets.ending(ticket.kind)}`);
     const unread = () => [store.all("SELECT * FROM messages WHERE recipient = ? AND read = 0 ORDER BY id", me.code),
       ranks.awaitingJudgment(me.code).filter((agent) => !agent.announced)];
     let [inbox, reports] = unread();
@@ -129,7 +129,7 @@ function create(levels) {
     if (answer.why === "not-queued") {
       return `${busy} You are not in the queue, because you already have a ticket for "${answer.other.resource}" and only one at a time is allowed. Release it first (${COMMAND} ticket release --me ${me.code} --resource "${answer.other.resource}") or try again later.`;
     }
-    return `${busy} You are in the queue at position ${answer.position}. Do other work that does not need it and try again when told it is your turn. `
+    return `${busy} You are in the queue at position ${answer.position}. Do other work that does not need it and try again when told it is your turn.${tickets.ending(answer.kind)} `
       + `With nothing else to do, wait for the turn (in the background if you can): ${COMMAND} ticket wait ${quoted}`;
   }
 
