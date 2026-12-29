@@ -6,7 +6,7 @@ license: PolyForm-Noncommercial-1.0.0
 
 Use the Mil-AI command you were given at the start of the session; `<me>` is your code.
 
-**To close:** judge the reports still open, then run it once with everything the register cannot know, repeating an option for several items:
+**To close:** judge the reports still open, then run it once with everything the register cannot know, repeating `--decision`, `--problem` or `--next` for several items. The other options go only once:
 
 `handover --me <me> --goal "..." --decision "..." --problem "..." --next "..."`
 

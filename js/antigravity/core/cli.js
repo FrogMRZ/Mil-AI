@@ -7,6 +7,7 @@ const detect = require("./detect");
 const { NOTHING, parseFields, REPORT_FIELDS } = require("./hierarchy");
 const { COMMAND, create } = require("./engine");
 const { clock, home, readJson, repairing, sleep, writeJson } = require("./store");
+const { ending } = require("./tickets");
 const { badName, clean, oneLine, quote, unsigned } = require("./text");
 
 const HELP = `Mil-AI: chain of command and tickets for coding agents. <me> is your own code.
@@ -54,6 +55,8 @@ function parse(argv) {
     let value = match[2];
     if (value === undefined) value = i + 1 < argv.length && !/^--[a-z]/.test(argv[i + 1]) ? argv[++i] : true;
     if (["decision", "problem", "next"].includes(match[1])) (options[match[1]] = options[match[1]] || []).push(value);
+    // Keeping only one of the values would lose the others without a word.
+    else if (Object.hasOwn(options, match[1])) fail(`Write --${match[1]} only once, with everything in it.`);
     else options[match[1]] = value;
   }
   return { words, options };
@@ -148,7 +151,7 @@ function main(argv, output, context = {}) {
         return !ticket ? null : ticket.state === "waiting" ? undefined : ticket;
       });
       if (answer === null) fail(`You are not in the queue for "${target}". Use "ticket take" to join it.`);
-      if (answer) return print(`It is your turn on "${target}". Use it within ${Math.round(config.graceSeconds)} seconds.`);
+      if (answer) return print(`It is your turn on "${target}". Use it within ${Math.round(config.graceSeconds)} seconds.${ending(answer.kind)}`);
       const still = queue.look(owner, target);
       return print(`Not yet: position ${still ? still.position : "?"} for "${target}". You keep your place. Do other work or wait again.`);
     },
