@@ -1,0 +1,27 @@
+# Checks the libraries of the Rust version for known flaws, every Monday.
+# GitHub's own alerts read only the main branch, and Cargo.lock is on the rust branch.
+# If it fails, open the run: it lists each library and its flaw.
+name: Libraries
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+  push:
+    branches: [main]
+    paths: [".github/check-libraries.mjs", ".github/workflows/libraries.yml"]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: rust
+          path: rust
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node .github/check-libraries.mjs rust/Cargo.lock
