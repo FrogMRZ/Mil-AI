@@ -83,6 +83,17 @@ Then follow your platform's row. The commands are for the JavaScript version: fo
 
 Start a new session afterwards.
 
+### Updating
+
+In Claude Code, refresh the marketplace and update the version you installed, then start a new session:
+
+```
+/plugin marketplace update mil-ai
+/plugin update mil-ai@mil-ai
+```
+
+On other platforms, download the packages and install them again.
+
 ### Going back to an earlier version
 
 Every release has a tag, such as `v0.1.0`, on the [releases page](https://github.com/FrogMRZ/Mil-AI/releases). In Claude Code, replace the marketplace with the one of that release, then install as usual:
@@ -194,9 +205,12 @@ Mil-AI keeps its data in `.mil-ai` in your home folder, or in the folder named b
   "ticketMinutes": 5,
   "graceSeconds": 60,
   "overrunMinutes": 10,
-  "waitSeconds": 90
+  "waitSeconds": 90,
+  "keepDays": 30
 }
 ```
+
+A mistake in this file stops nothing: the defaults apply and the agent tells you.
 
 `rules.json` says what is free or exclusive, and always wins over what the agents decided. `tool`, `action`, `command`, `path` and `project` are regular expressions. For example:
 
@@ -208,6 +222,8 @@ Mil-AI keeps its data in `.mil-ai` in your home folder, or in the folder named b
 }
 ```
 
+A mistake in `rules.json` or `decisions.json` stops commands and file changes until it is corrected, because it could let two agents use the same thing. The message names the file, and the agent can correct it if you agree.
+
 `decisions.json` holds what the agents have learned, with the reasons. You can correct it by hand. To change the length of one resource's turn, add `"resources": { "port:3000": { "minutes": 15 } }` to `config.json`.
 
 ## Privacy
@@ -215,6 +231,12 @@ Mil-AI keeps its data in `.mil-ai` in your home folder, or in the folder named b
 Mil-AI makes no network calls, collects nothing and has no usage counter. Everything stays in `~/.mil-ai`, including the text of orders and reports. On macOS and Linux, only your user can read that folder.
 
 On Windows, Mil-AI never opens a path on another computer, such as `\\server\share`, that an agent or a project names: it only compares the text.
+
+### How long data is kept
+
+Orders, reports, messages and the log of finished sessions are deleted after 30 days. Sessions with unfinished work are kept for 90 days after their last trace, because they may have ended without telling Mil-AI. To change the 30 days, set `keepDays` in `config.json`: the 90 days change with it, and `0` keeps everything. Handovers stay in `~/.mil-ai/handovers` until you delete them.
+
+If the register is ever damaged, Mil-AI puts it in `~/.mil-ai/damaged`, starts a new one and tells the agent. Orders and tickets given before are lost, but your work is not touched.
 
 ## Development
 
@@ -228,5 +250,7 @@ npm test
 `npm test` also rebuilds `dist/`. Before publishing, `npm run release-check` must pass.
 
 The Rust version is developed in the `rust` branch. `node scripts/release.js <JavaScript folder> <Rust folder> <new folder>` joins the two builds into the content of the `release` branch.
+
+Every release needs a new version, even for one correction: otherwise it never reaches those who have already installed Mil-AI. Run `npm run set-version 0.1.1` in both branches. `release.js` refuses a version that has already been released.
 
 Bug reports and suggestions are welcome: see CONTRIBUTING.md in the repository. Report vulnerabilities privately, as explained in SECURITY.md.
