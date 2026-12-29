@@ -44,7 +44,8 @@ function readJson(name, fallback) {
   try {
     text = fs.readFileSync(file, "utf8");
   } catch (error) {
-    if (error.code === "ENOENT") return fallback;
+    // A data folder that is not a folder is explained by whoever opens the register.
+    if (["ENOENT", "ENOTDIR"].includes(error.code)) return fallback;
     throw error;
   }
   let value;
