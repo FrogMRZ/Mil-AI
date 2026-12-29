@@ -48,7 +48,7 @@ Mil-AI works in coding agents that run on your computer. It does **not** cover t
 /plugin install mil-ai@mil-ai
 ```
 
-Then start a new session. While this repository is private, your Git credentials need access to it.
+Then start a new session.
 
 ### Codex
 
