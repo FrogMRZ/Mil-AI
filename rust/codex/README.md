@@ -59,7 +59,7 @@ Then install the version you chose, with one of these:
 /plugin install mil-ai-rust@mil-ai
 ```
 
-Start a new session afterwards. To change version, uninstall one before installing the other. While this repository is private, your Git credentials need access to it.
+Start a new session afterwards. To change version, uninstall one before installing the other.
 
 ### Other platforms
 
