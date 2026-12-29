@@ -23,6 +23,7 @@ function projectRoot(start) {
   try { folder = fs.realpathSync.native(folder); } catch { /* a deleted folder keeps its written path */ }
   for (let current = folder; ; current = path.dirname(current)) {
     const marker = path.join(current, ".git");
+    if (fs.lstatSync(marker, { throwIfNoEntry: false })?.isSymbolicLink() && followLinks(marker).remote) continue;
     const stat = fs.statSync(marker, { throwIfNoEntry: false });
     if (stat && stat.isDirectory()) return canonical(current);
     if (stat && stat.isFile()) {
@@ -41,7 +42,7 @@ function mainFolder(marker) {
     const link = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(marker, "utf8"));
     const target = link && path.resolve(path.dirname(marker), link[1].trim());
     const main = target && /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$/.exec(target);
-    if (!main || followLinks(target).remote) return null;
+    if (!main || followLinks(path.join(target, "gitdir")).remote) return null;
     const back = fs.readFileSync(path.join(target, "gitdir"), "utf8").trim();
     return canonical(path.resolve(target, back)) === canonical(marker) ? main[1] : null;
   } catch {
@@ -51,14 +52,17 @@ function mainFolder(marker) {
 
 /**
  * On Windows, only opening a path on another computer (\\server\share) sends it the user's credentials. This follows
- * the links of a path one by one and stops as soon as one leads there, without opening it.
+ * the links of a path one by one and stops as soon as one leads there, without opening it. Windows has many spellings
+ * for such a path, so only a drive letter counts as this computer. A path too long to be real is not opened either.
  */
+const LONGEST_PATH = 4096;
 function followLinks(file) {
   let current = path.resolve(file);
+  if (current.length > LONGEST_PATH) return { file: current, remote: true };
   if (process.platform !== "win32") return { file: current, remote: false };
   for (let links = 0; links < 40; links++) {
     current = current.replace(/^\\\\\?\\(?:UNC\\)?/i, (prefix) => (prefix.length > 4 ? "\\\\" : ""));
-    if (current.startsWith("\\\\")) return { file: current, remote: true };
+    if (!/^[a-z]:\\/i.test(current) || current.length > LONGEST_PATH) return { file: current, remote: true };
     const { root } = path.parse(current);
     const parts = current.slice(root.length).split("\\").filter(Boolean);
     let folder = root;
