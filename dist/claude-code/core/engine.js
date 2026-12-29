@@ -18,11 +18,16 @@ const COMMAND = `node "${CLI}"`;
 /** The words of a command that is only a call to our own script, or null if it contains anything else. */
 function ownCommand(command) {
   const words = [];
-  // Only spaces separate words: a line break would start another command. A backslash before a closing quote
-  // and typographic quotes are refused because shells may read them differently from us. So are wildcards and
-  // comments outside quotes: a wildcard could become the name of a file that looks like an option.
-  const pattern = /[ \t]*(?:"((?:[^"`$\\\u201C-\u201F]|\\(?!["\\]))*)"|'([^'\u2018-\u201B]*)'|([^\s"'`$;&|<>(){}*?[~#\u2018-\u201F]+))(?=[ \t]|$)/y;
+  // Only spaces separate words: a line break would start another command.
+  // Whatever two shells could read in different ways is refused: this check and the program must see the same words.
+  // Outside quotes only plain letters and signs are accepted: a backslash disappears in Bash, "--%" ends quoting in
+  // PowerShell and a wildcard could become the name of a file that looks like an option. Inside quotes, Windows PowerShell
+  // breaks the text at a double quote or at a final backslash, and Bash joins a line that ends with a backslash.
+  // PowerShell also drops empty words. Typographic quotes count as quotes in PowerShell.
+  const pattern = /[ \t]*(?:"((?:[^"`$\\\u201C-\u201F]|\\(?!["\\\n]))+)"|'((?:[^'"\\\u2018-\u201B]|\\(?!'))+)'|(--[\w-]+(?:=[\w./:@+-]*)?|[\w./:][\w./:=@+-]*))(?=[ \t]|$)/y;
   const text = String(command).trim();
+  // Shells drop some invisible characters, which could hide an option.
+  if (/[\0-\x08\x0b-\x1f\x7f]/.test(text)) return null;
   while (pattern.lastIndex < text.length) {
     const match = pattern.exec(text);
     if (!match) return null;
@@ -179,7 +184,7 @@ function create(levels) {
     if (args) return beforeOwnCommand(event, me, args);
     if (me.unlinked) return deny(unlinkedMessage(me));
     if (event.type === "shell" && event.command.replace(/\\/g, "/").toLowerCase().includes(CLI.toLowerCase())) {
-      return deny(`Run the Mil-AI command alone, without joining it to other commands, pipes or redirections, and with plain text in double quotes: ${COMMAND} help`);
+      return deny(`Run the Mil-AI command alone, without joining it to other commands, pipes or redirections, and with plain text in double quotes, without other quotes, backslashes or special characters: ${COMMAND} help`);
     }
     if (me.kind === "general" && me.status !== "active") store.run("UPDATE agents SET status = 'active', ended = NULL WHERE code = ?", me.code);
     if (event.type === "handback") {
