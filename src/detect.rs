@@ -43,6 +43,9 @@ pub fn project_root(start: &str) -> String {
     let folder = std::fs::canonicalize(&folder).unwrap_or(folder);
     for current in folder.ancestors() {
         let marker = current.join(".git");
+        if std::fs::symlink_metadata(&marker).is_ok_and(|data| data.is_symlink()) && follow_links(&marker).1 {
+            continue;
+        }
         if marker.is_dir() {
             return canonical(current);
         }
@@ -59,7 +62,7 @@ fn main_folder(marker: &Path) -> Option<PathBuf> {
     let content = std::fs::read_to_string(marker).ok()?;
     let target = resolve(&marker.parent()?.to_string_lossy(), &re(r"(?m)^gitdir:\s*(.+?)\s*$").captures(&content)?[1]);
     let main = re(r"^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$").captures(&target.to_string_lossy()).map(|found| PathBuf::from(&found[1]))?;
-    if follow_links(&target).1 {
+    if follow_links(&target.join("gitdir")).1 {
         return None;
     }
     let back = std::fs::read_to_string(target.join("gitdir")).ok()?;

@@ -23,14 +23,34 @@ pub fn program() -> String {
     std::env::current_exe().map(|path| path.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| "mil-ai".into())
 }
 
+/// A word without quotes that every shell passes on as it is written.
+fn bare(word: &str) -> bool {
+    let name = |text: &str| text.bytes().all(|item| item.is_ascii_alphanumeric() || b"_-".contains(&item));
+    let plain = |text: &str| text.bytes().all(|item| item.is_ascii_alphanumeric() || b"_./:@+-".contains(&item));
+    match word.strip_prefix("--") {
+        Some(option) => {
+            let (option, value) = option.split_once('=').unwrap_or((option, ""));
+            !option.is_empty() && name(option) && plain(value)
+        }
+        None => !word.starts_with(['=', '@', '+', '-']) && plain(&word.replace('=', "")),
+    }
+}
+
 /// The words of a command that is only a call to this program, or None if it contains anything else.
 pub fn own_command(command: &str) -> Option<Vec<String>> {
     let trimmed = command.trim();
     // PowerShell needs "&" before a quoted program.
     let line = if cfg!(windows) { trimmed.strip_prefix('&').unwrap_or(trimmed) } else { trimmed };
-    // Only spaces separate words: a line break would start another command. A backslash before a closing quote
-    // and typographic quotes are refused because shells may read them differently from us. So are wildcards and
-    // comments outside quotes: a wildcard could become the name of a file that looks like an option.
+    // Shells drop some invisible characters, which could hide an option.
+    if line.chars().any(|item| item.is_ascii_control() && !matches!(item, '\t' | '\n')) {
+        return None;
+    }
+    // Only spaces separate words: a line break would start another command.
+    // Whatever two shells could read in different ways is refused: this check and the program must see the same words.
+    // Outside quotes only plain letters and signs are accepted: a backslash disappears in Bash, "--%" ends quoting in
+    // PowerShell and a wildcard could become the name of a file that looks like an option. Inside quotes, Windows PowerShell
+    // breaks the text at a double quote or at a final backslash, and Bash joins a line that ends with a backslash.
+    // PowerShell also drops empty words. Typographic quotes count as quotes in PowerShell.
     let mut words = Vec::new();
     let mut rest = line.chars().peekable();
     loop {
@@ -44,29 +64,30 @@ pub fn own_command(command: &str) -> Option<Vec<String>> {
                 match rest.next()? {
                     '"' => break,
                     '`' | '$' | '\u{201C}'..='\u{201F}' => return None,
-                    '\\' if matches!(rest.peek(), Some('"' | '\\')) => return None,
+                    '\\' if matches!(rest.peek(), Some('"' | '\\' | '\n')) => return None,
                     other => word.push(other),
                 }
             },
             '\'' => loop {
                 match rest.next()? {
                     '\'' => break,
-                    '\u{2018}'..='\u{201B}' => return None,
+                    '"' | '\u{2018}'..='\u{201B}' => return None,
+                    '\\' if rest.peek() == Some(&'\'') => return None,
                     other => word.push(other),
                 }
             },
             _ => {
                 let mut next = Some(first);
                 while let Some(item) = next {
-                    if item.is_whitespace() || "\"'`$;&|<>(){}*?[~#".contains(item) || ('\u{2018}'..='\u{201F}').contains(&item) {
-                        return None;
-                    }
                     word.push(item);
                     next = if matches!(rest.peek(), None | Some(' ' | '\t')) { None } else { rest.next() };
                 }
+                if !bare(&word) {
+                    return None;
+                }
             }
         }
-        if !matches!(rest.peek(), None | Some(' ' | '\t')) {
+        if word.is_empty() || !matches!(rest.peek(), None | Some(' ' | '\t')) {
             return None;
         }
         words.push(word);
@@ -315,7 +336,7 @@ impl Engine {
             Identity::Unlinked(orders) => return Ok(deny(self.unlinked(&orders), vec![])),
         };
         if event.kind == Kind::Shell && self.mentions_us(&event.command) {
-            return Ok(deny(format!("Run the Mil-AI command alone, without joining it to other commands, pipes or redirections, and with plain text in double quotes: {} help", self.command), vec![]));
+            return Ok(deny(format!("Run the Mil-AI command alone, without joining it to other commands, pipes or redirections, and with plain text in double quotes, without other quotes, backslashes or special characters: {} help", self.command), vec![]));
         }
         if me.kind == "general" && me.status != "active" {
             self.store.run("UPDATE agents SET status = 'active', ended = NULL WHERE code = ?", &[&me.code])?;
@@ -619,5 +640,11 @@ mod tests {
         }
         assert!(own_command("\"/somewhere/else/mil-ai\" help").is_none());
         assert!(own_command("mil-ai help").is_none());
+        for tail in [r"--m\e=x", "--% 'a'", "'a\" b'", r"'a b\'", "\"a\\\nb\"", "\"\"", "''", "a\u{0}b", "a,b", "@a", "-a", "=a", "\u{e9}"] {
+            assert!(own_command(&format!("{us} {tail}")).is_none(), "{tail}");
+        }
+        for (tail, word) in [("\"a\nb\"", "a\nb"), (r#""C:\a b\c""#, r"C:\a b\c"), ("'a, b'", "a, b"), ("--me=G-1", "--me=G-1"), ("port:3000", "port:3000"), ("'\u{e9} (x)'", "\u{e9} (x)")] {
+            assert_eq!(own_command(&format!("{us} {tail}")).unwrap()[2], word);
+        }
     }
 }

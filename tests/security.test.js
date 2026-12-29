@@ -3,7 +3,9 @@
 
 // What a hostile agent or a downloaded project could try.
 const assert = require("node:assert/strict");
+const { execFile } = require("node:child_process");
 const fs = require("node:fs");
+const net = require("node:net");
 const path = require("node:path");
 const { test } = require("node:test");
 const { cli, codeIn, hook, order, report, sandbox } = require("./helpers");
@@ -53,37 +55,71 @@ test("a downloaded project cannot pass itself off as another one", async (t) => 
   assert.match((await cli(box, "chart")).stdout, /[\\/]fake \|/);
 });
 
+test("a shell never reads an approved command differently from the check", async (t) => {
+  const box = sandbox(t);
+  const victim = await start(box, "s1");
+  const { code, command } = await start(box, "s2");
+  const approved = async (line, tool = "Bash") => (await use(box, tool, { command: `${command} ${line}` }, { session_id: "s2" })).approved;
+  const mine = `ticket release --me ${code}`;
+  const his = `--me=${victim.code}`;
+  for (const line of [`${mine} --m\\e=${victim.code}`, `${mine} --% '--note hi ${his} '`, `${mine} --note 'x y" ${his} "z'`, `${mine} --note 'x y\\' 'z ${his}'`,
+    `${mine} "--m\\\ne=${victim.code}"`, `${mine} "--m\0e=${victim.code}"`, `${mine} --note a,${his}`, "licens\\e --use commercial", '"" license --use commercial', "'' license --use commercial",
+    "chart --% 'x\nSet-Content pwned.txt 1\n#'", "chart @x", "chart -x", "chart =x", "chart {a,b}"]) {
+    for (const tool of ["Bash", "PowerShell"]) assert.equal(await approved(line, tool), false, `${tool}: ${JSON.stringify(line)}`);
+  }
+  for (const line of [mine, `${mine} --resource port:3000`, `handover --me=${code} --goal "It's done: 100%, (really)" --next 'a, b; c'`, `handover --me ${code} --goal "two\nlines"`,
+    `ticket take --me ${code} --resource "file:C:\\a b\\c.txt"`]) assert.ok(await approved(line), line);
+});
+
+test("a path too long to be real does not hold the agent up", async (t) => {
+  const box = sandbox(t);
+  await start(box, "s1");
+  const begin = Date.now();
+  await use(box, "Write", { file_path: `${"a/".repeat(50000)}x` });
+  assert.ok(Date.now() - begin < 3000, `${Date.now() - begin} ms`);
+});
+
 test("paths on another computer are never opened", { skip: process.platform !== "win32" }, async (t) => {
   const box = sandbox(t);
   await start(box, "s1");
   const evil = path.join(box.folder, "evil");
   fs.mkdirSync(evil);
-  // Nothing answers at these addresses of this computer: opening one takes Windows more than two seconds.
-  const address = () => `127.0.${1 + Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}`;
+  let count = 0;
+  // This computer plays the other one: a pipe reached through the network name notices whoever opens it.
+  const contacted = async (spell, end, action) => {
+    const name = `mil-ai-${process.pid}-${count++}`;
+    let visits = 0;
+    const server = net.createServer((socket) => { visits++; socket.on("error", () => {}); socket.end("x\n"); });
+    await new Promise((resolve, reject) => server.on("error", reject).listen(`\\\\.\\pipe\\${name}${end}`, resolve));
+    try {
+      await action(spell(name));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally { server.close(); }
+    return visits > 0;
+  };
+  const spellings = {
+    share: (name) => `\\\\127.0.0.1\\pipe\\${name}`,
+    slashes: (name) => `//127.0.0.1/pipe/${name}`,
+    long: (name) => `\\\\?\\UNC\\127.0.0.1\\pipe\\${name}`,
+    small: (name) => `\\\\?\\unc\\127.0.0.1\\pipe\\${name}`,
+    device: (name) => `\\\\.\\UNC\\127.0.0.1\\pipe\\${name}`,
+    global: (name) => `\\\\?\\GLOBALROOT\\Device\\Mup\\127.0.0.1\\pipe\\${name}`,
+    root: (name) => `\\\\?\\GLOBALROOT\\??\\UNC\\127.0.0.1\\pipe\\${name}`,
+  };
+  const open = (file) => new Promise((resolve) => execFile(process.execPath, ["-e", "try { fs.readFileSync(process.argv[1]) } catch {}", file], resolve));
   const attempts = {
-    write: () => use(box, "Write", { file_path: `\\\\${address()}\\share\\x.txt` }),
-    long: () => use(box, "Write", { file_path: `\\\\?\\UNC\\${address()}\\share\\x.txt` }),
-    shell: () => use(box, "Bash", { command: `echo hi > //${address()}/share/x` }),
-    program: () => use(box, "Bash", { command: `"//${address()}/share/mil-ai" chart` }),
-    project: () => {
-      fs.writeFileSync(path.join(evil, ".git"), `gitdir: //${address()}/share/r/.git/worktrees/x\n`);
+    write: ["\\x.txt", (host) => use(box, "Write", { file_path: `${host}\\x.txt` })],
+    shell: ["\\x.txt", (host) => use(box, "Bash", { command: `echo hi > '${host}/x.txt'` })],
+    project: ["\\.git\\worktrees\\x\\gitdir", (host) => {
+      fs.writeFileSync(path.join(evil, ".git"), `gitdir: ${host}\\.git\\worktrees\\x\n`);
       return hook(box, "SessionStart", { session_id: "s2", cwd: evil });
-    },
+    }],
   };
-  const took = async (action) => {
-    const begin = Date.now();
-    await action();
-    return Date.now() - begin;
-  };
-  for (const [name, attempt] of Object.entries(attempts)) {
-    // Compared with an ordinary file at the same moment, because a busy computer makes both slow.
-    const extra = [];
-    while (extra.length < 3 && !extra.some((time) => time < 1000)) {
-      const usual = await took(() => use(box, "Write", { file_path: "ordinary.txt" }));
-      extra.push(await took(attempt) - usual);
-    }
-    assert.ok(extra.some((time) => time < 1000), `${name}: ${extra.join(", ")} ms more than an ordinary file`);
+  for (const [name, spell] of Object.entries(spellings)) {
+    assert.equal(await contacted(spell, "", open), true, `${name}: the test must notice a visit`);
+    for (const [what, [end, action]] of Object.entries(attempts)) assert.equal(await contacted(spell, end, action), false, `${name}, ${what}`);
   }
+  assert.equal(await contacted(spellings.slashes, "\\mil-ai", (host) => use(box, "Bash", { command: `"//${host}/mil-ai" chart` })), false, "program");
 });
 
 test("ports are found behind other commands and short options", async (t) => {

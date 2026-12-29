@@ -146,8 +146,8 @@ pub fn resolve(base: &str, path: &str) -> PathBuf {
 /// Windows also writes C:\x as \\?\C:\x, and \\server\share as \\?\UNC\server\share.
 fn plain(path: PathBuf) -> PathBuf {
     let text = path.to_string_lossy();
-    if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
-        PathBuf::from(format!(r"\\{share}"))
+    if text.get(..8).is_some_and(|start| start.eq_ignore_ascii_case(r"\\?\UNC\")) {
+        PathBuf::from(format!(r"\\{}", &text[8..]))
     } else if let Some(rest) = text.strip_prefix(r"\\?\") {
         PathBuf::from(rest)
     } else {
@@ -155,20 +155,27 @@ fn plain(path: PathBuf) -> PathBuf {
     }
 }
 
+const LONGEST_PATH: usize = 4096;
+
 fn real(path: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(path).ok().map(plain)
 }
 
 /// On Windows, only opening a path on another computer (\\server\share) sends it the user's credentials. This follows
-/// the links of a path one by one and stops as soon as one leads there, without opening it. True means another computer.
+/// the links of a path one by one and stops as soon as one leads there, without opening it. Windows has many spellings
+/// for such a path, so only a drive letter counts as this computer. A path too long to be real is not opened either.
+/// True means that the path must not be opened.
 pub fn follow_links(path: &Path) -> (PathBuf, bool) {
     let mut current = resolve(".", &path.to_string_lossy());
+    if current.as_os_str().len() > LONGEST_PATH {
+        return (current, true);
+    }
     if !cfg!(windows) {
         return (current, false);
     }
     for _ in 0..40 {
         current = plain(current);
-        if current.to_string_lossy().replace('/', "\\").starts_with(r"\\") {
+        if current.as_os_str().len() > LONGEST_PATH || !re(r"^[A-Za-z]:[\\/]").is_match(&current.to_string_lossy()) {
             return (current, true);
         }
         let parts: Vec<Component> = current.components().collect();
