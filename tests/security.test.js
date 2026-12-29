@@ -3,7 +3,7 @@
 
 // What a hostile agent or a downloaded project could try.
 const assert = require("node:assert/strict");
-const { execFile } = require("node:child_process");
+const { execFile, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
@@ -69,6 +69,47 @@ test("a shell never reads an approved command differently from the check", async
   }
   for (const line of [mine, `${mine} --resource port:3000`, `handover --me=${code} --goal "It's done: 100%, (really)" --next 'a, b; c'`, `handover --me ${code} --goal "two\nlines"`,
     `ticket take --me ${code} --resource "file:C:\\a b\\c.txt"`]) assert.ok(await approved(line), line);
+});
+
+test("a special space around the command never names another program", async (t) => {
+  const box = sandbox(t);
+  const { command } = await start(box, "s1");
+  const ask = (line, tool) => use(box, tool, { command: line });
+  for (const tool of ["Bash", "PowerShell"]) {
+    assert.ok((await ask(` \t${command} chart \n`, tool)).approved, tool);
+    for (const space of ["\u00a0", "\u0085", "\u2003", "\u2028", "\u3000", "\ufeff", "\r", "\v", "\f"]) {
+      for (const line of [`${space}${command} chart`, ` ${space} ${command} chart`, `${command} chart${space}`]) assert.equal((await ask(line, tool)).approved, false, `${tool}: ${JSON.stringify(line)}`);
+    }
+  }
+});
+
+test("a hostile .git file does not hold the agent up", async (t) => {
+  const box = sandbox(t);
+  const evil = path.join(box.folder, "evil");
+  const inner = path.join(evil, "in", ".git", "worktrees", "x");
+  fs.mkdirSync(inner, { recursive: true });
+  const long = "/.git/worktrees/a".repeat(16000);
+  const attempts = { long: [`gitdir: ${long}`, ""], back: ["gitdir: in/.git/worktrees/x", long], short: [`gitdir: ${long.slice(0, 4000)}`, ""] };
+  for (const [name, [marker, back]] of Object.entries(attempts)) {
+    fs.writeFileSync(path.join(evil, ".git"), marker);
+    fs.writeFileSync(path.join(inner, "gitdir"), back);
+    const begin = Date.now();
+    assert.ok((await start(box, name, evil)).code, name);
+    assert.ok(Date.now() - begin < 3000, `${name}: ${Date.now() - begin} ms`);
+  }
+});
+
+test("a message that is not in the expected form lets nothing through", async (t) => {
+  const box = sandbox(t);
+  await start(box, "s1");
+  const program = [path.join(__dirname, "..", "dist", "claude-code", "bin", process.platform === "win32" ? "mil-ai.exe" : "mil-ai"), "hook", "claude-code"];
+  const send = (input) => spawnSync(program[0], program.slice(1), { cwd: box.project, env: { ...process.env, MIL_AI_HOME: box.home }, encoding: "utf8", input }).stdout;
+  const message = (extra) => JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s1", cwd: box.project, tool_name: "Bash", tool_use_id: "m", tool_input: { command: "ls" }, ...extra });
+  assert.doesNotMatch(send(message({})), /deny/);
+  assert.doesNotMatch(send(message({ agent_id: null, tool_name: "mcp__a__list_all", tool_input: { command: ["free form"] } })), /not text/);
+  const wrong = ["", "{", "null", "[]", "3", '"x"', message({ session_id: 1 }), message({ cwd: 2 }), message({ cwd: ["x"] }), message({ agent_id: 1 }), message({ tool_name: ["Bash"] }), message({ hook_event_name: 1 }),
+    message({ tool_input: { command: 3 } }), message({ tool_input: { command: ["rm", "x"] } }), message({ tool_name: "Write", tool_input: { file_path: { a: 1 } } }), message({ tool_name: "Agent", tool_input: { prompt: 1 } })];
+  for (const input of wrong) assert.match(send(input), /"permissionDecision":"deny"[\s\S]*The check failed|The check failed[\s\S]*"permissionDecision":"deny"/, input);
 });
 
 test("a path too long to be real does not hold the agent up", async (t) => {

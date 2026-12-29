@@ -16,13 +16,38 @@ mod util;
 use adapters::Adapter;
 use config::Config;
 use engine::Engine;
-use event::{Decision, Event};
+use event::{Decision, Event, Kind};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use util::{canonical, resolve, Fail, Res};
 
+const NAMES: &[&str] = &["hook_event_name", "hookEventName", "session_id", "sessionId", "agent_id", "subagentId", "parent_session_id", "conversationId", "rootConversationId",
+    "cwd", "workspaceRoot", "tool_name", "toolName"];
+const ARGUMENTS: &[&str] = &["command", "CommandLine", "file_path", "notebook_path", "path", "Path", "target_file", "prompt", "message"];
+
+/// What is not text where text is expected cannot be checked: read as empty, it would pass.
+fn require_text(object: &Value, keys: &[&str]) -> Result<(), String> {
+    match keys.iter().find(|key| object.get(key).is_some_and(|value| !value.is_null() && !value.is_string())) {
+        Some(key) => Err(format!("\"{key}\" is not text.")),
+        None => Ok(()),
+    }
+}
+
+fn read(raw: &[u8]) -> Result<Value, String> {
+    let input: Value = serde_json::from_slice(raw).map_err(|error| error.to_string())?;
+    if !input.is_object() {
+        return Err("the message is not an object.".into());
+    }
+    require_text(&input, NAMES)?;
+    require_text(&input["toolCall"], &["name"])?;
+    Ok(input)
+}
+
 fn check(adapter: &Adapter, input: &Value) -> Res<Option<Value>> {
     let Some(mut event) = (adapter.translate)(input)? else { return Ok(None) };
+    if matches!(event.kind, Kind::Shell | Kind::Write | Kind::Spawn) {
+        require_text(&event.input, ARGUMENTS).map_err(Fail::Broken)?;
+    }
     // Enough to recognize a collision; searching a huge output would keep the agent waiting.
     event.error = util::clip(&event.error, 20000);
     store::repairing(|| {
@@ -37,7 +62,7 @@ fn check(adapter: &Adapter, input: &Value) -> Res<Option<Value>> {
 /// True when the action only corrects the file that causes the error. Without this, nobody but the user could.
 fn corrects(adapter: &Adapter, input: &Value, error: &Fail) -> bool {
     let (Fail::InFile(file, _), Ok(Some(event))) = (error, (adapter.translate)(input)) else { return false };
-    event.moment == event::Moment::Before && event.kind == event::Kind::Write && !event.paths.is_empty()
+    event.moment == event::Moment::Before && event.kind == Kind::Write && !event.paths.is_empty()
         && event.paths.iter().all(|item| !item.is_empty() && canonical(&resolve(&event.cwd, item)) == canonical(file))
 }
 
@@ -63,8 +88,8 @@ fn on_error(adapter: &Adapter, input: &Value, error: &Fail) -> Option<Value> {
 
 fn hook(adapter: &Adapter) {
     let mut raw = Vec::new();
-    let read = std::io::stdin().read_to_end(&mut raw).map_err(|error| error.to_string());
-    let parsed = read.and_then(|_| serde_json::from_slice::<Value>(&raw).map_err(|error| error.to_string()));
+    let received = std::io::stdin().read_to_end(&mut raw).map_err(|error| error.to_string());
+    let parsed = received.and_then(|_| read(&raw));
     let output = match parsed {
         Err(error) => on_error(adapter, &Value::Null, &Fail::Broken(error)),
         Ok(input) => {

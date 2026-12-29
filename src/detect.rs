@@ -2,7 +2,7 @@
 
 use crate::event::{Event, Kind};
 use crate::store::{home, read_json, write_json, Store};
-use crate::util::{canonical, clip, follow_links, re, resolve, shell_path, text, Fail, Res};
+use crate::util::{canonical, clip, follow_links, re, resolve, shell_path, text, Fail, Res, LONGEST_PATH};
 use regex::Regex;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -56,16 +56,25 @@ pub fn project_root(start: &str) -> String {
     canonical(&folder)
 }
 
+/// The text of a file in which Git keeps one path. A huge one, or one that is not a real file, would hold the agent up.
+fn one_path(file: &Path) -> Option<String> {
+    let data = std::fs::metadata(file).ok()?;
+    if !data.is_file() || data.len() > LONGEST_PATH as u64 {
+        return None;
+    }
+    std::fs::read_to_string(file).ok()
+}
+
 /// The main folder of the worktree this .git file belongs to. A downloaded project could name any other project
 /// here, so the main folder must name this worktree too, as Git itself records.
 fn main_folder(marker: &Path) -> Option<PathBuf> {
-    let content = std::fs::read_to_string(marker).ok()?;
+    let content = one_path(marker)?;
     let target = resolve(&marker.parent()?.to_string_lossy(), &re(r"(?m)^gitdir:\s*(.+?)\s*$").captures(&content)?[1]);
     let main = re(r"^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$").captures(&target.to_string_lossy()).map(|found| PathBuf::from(&found[1]))?;
     if follow_links(&target.join("gitdir")).1 {
         return None;
     }
-    let back = std::fs::read_to_string(target.join("gitdir")).ok()?;
+    let back = one_path(&target.join("gitdir"))?;
     (canonical(&resolve(&target.to_string_lossy(), back.trim())) == canonical(marker)).then_some(main)
 }
 

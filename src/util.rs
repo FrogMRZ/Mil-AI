@@ -155,7 +155,7 @@ fn plain(path: PathBuf) -> PathBuf {
     }
 }
 
-const LONGEST_PATH: usize = 4096;
+pub const LONGEST_PATH: usize = 4096;
 
 fn real(path: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(path).ok().map(plain)

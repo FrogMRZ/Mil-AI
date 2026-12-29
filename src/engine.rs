@@ -38,7 +38,8 @@ fn bare(word: &str) -> bool {
 
 /// The words of a command that is only a call to this program, or None if it contains anything else.
 pub fn own_command(command: &str) -> Option<Vec<String>> {
-    let trimmed = command.trim();
+    // To a shell, a special space such as U+00A0 is part of a word: before the program it would name another program.
+    let trimmed = command.trim_matches([' ', '\t', '\n']);
     // PowerShell needs "&" before a quoted program.
     let line = if cfg!(windows) { trimmed.strip_prefix('&').unwrap_or(trimmed) } else { trimmed };
     // Shells drop some invisible characters, which could hide an option.
@@ -640,6 +641,12 @@ mod tests {
         }
         assert!(own_command("\"/somewhere/else/mil-ai\" help").is_none());
         assert!(own_command("mil-ai help").is_none());
+        assert!(own_command(&format!(" \t\n{us} \n")).is_some());
+        for space in ['\u{a0}', '\u{85}', '\u{2003}', '\u{2028}', '\u{3000}', '\u{feff}', '\r', '\u{b}', '\u{c}'] {
+            for line in [format!("{space}{us}"), format!(" {space} {us}"), format!("& {space}{us}"), format!("{us}{space}")] {
+                assert!(own_command(&line).is_none(), "{line:?}");
+            }
+        }
         for tail in [r"--m\e=x", "--% 'a'", "'a\" b'", r"'a b\'", "\"a\\\nb\"", "\"\"", "''", "a\u{0}b", "a,b", "@a", "-a", "=a", "\u{e9}"] {
             assert!(own_command(&format!("{us} {tail}")).is_none(), "{tail}");
         }
