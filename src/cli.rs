@@ -4,7 +4,7 @@ use crate::detect;
 use crate::engine::Engine;
 use crate::hierarchy::{agent, is_nothing, parse_fields, Agent, Order, Verdict, REPORT_FIELDS};
 use crate::store::{home, private_file, private_folder, write_json};
-use crate::tickets::{Answer, Renewal};
+use crate::tickets::{ending, Answer, Renewal};
 use crate::util::{one_line, plain_name, quote, re, refuse, text, unsigned, Fail, Res};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -78,7 +78,7 @@ impl Options {
     }
 }
 
-fn parse(args: &[String]) -> (Vec<&str>, Options) {
+fn parse(args: &[String]) -> Res<(Vec<&str>, Options)> {
     let option = re(r"(?s)^--([A-Za-z0-9_-]+)(?:=(.*))?$");
     let next_option = re("^--[a-z]");
     let mut words = Vec::new();
@@ -91,13 +91,18 @@ fn parse(args: &[String]) -> (Vec<&str>, Options) {
                 value = args.get(i + 1).filter(|item| !next_option.is_match(item)).cloned();
                 i += usize::from(value.is_some());
             }
-            options.entry(part[1].to_string()).or_default().push(value);
+            let values = options.entry(part[1].to_string()).or_default();
+            // Keeping only one of the values would lose the others without a word.
+            if !values.is_empty() && !["decision", "problem", "next"].contains(&&part[1]) {
+                return refuse(format!("Write --{} only once, with everything in it.", &part[1]));
+            }
+            values.push(value);
         } else {
             words.push(args[i].as_str());
         }
         i += 1;
     }
-    (words, Options(options))
+    Ok((words, Options(options)))
 }
 
 /// The commands that need no register, so that they work even inside a sandbox.
@@ -121,7 +126,7 @@ pub fn run(engine: &Engine, args: &[String], context: &Context, out: &mut Vec<St
         out.push(answer?);
         return Ok(());
     }
-    let (words, options) = parse(args);
+    let (words, options) = parse(args)?;
     let cli = Cli { engine, options, context, project: detect::project_root(&context.cwd) };
     let sub = words.get(1).copied().unwrap_or("");
     match words.first().copied().unwrap_or("") {
@@ -219,10 +224,10 @@ impl Cli<'_> {
                 }
                 let turn = self.wait(limit, || match queue.look(&owner, &target)? {
                     None => refuse(format!("You are not in the queue for \"{target}\". Use \"ticket take\" to join it.")),
-                    Some((ticket, _)) => Ok((ticket.state != "waiting").then_some(())),
+                    Some((ticket, _)) => Ok((ticket.state != "waiting").then_some(ticket.kind)),
                 })?;
-                out.push(if turn.is_some() {
-                    format!("It is your turn on \"{target}\". Use it within {} seconds.", self.engine.config.grace_seconds.round())
+                out.push(if let Some(kind) = turn {
+                    format!("It is your turn on \"{target}\". Use it within {} seconds.{}", self.engine.config.grace_seconds.round(), ending(&kind))
                 } else {
                     let place = queue.look(&owner, &target)?.map_or("?".to_string(), |(_, place)| place.to_string());
                     format!("Not yet: position {place} for \"{target}\". You keep your place. Do other work or wait again.")

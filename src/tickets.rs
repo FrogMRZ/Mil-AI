@@ -28,12 +28,17 @@ fn ticket(row: &Row) -> rusqlite::Result<Ticket> {
         expires: row.get::<_, Option<i64>>("expires")?.unwrap_or(0) })
 }
 
+/// Agents wondered whether they still held a resource, and reported it as a problem.
+pub fn ending(kind: &str) -> &'static str {
+    if kind == "auto" { " The ticket is for one action only and is released automatically when that action ends." } else { "" }
+}
+
 #[derive(Debug)]
 pub enum Answer {
     Granted { notes: Vec<String> },
     /// The agent's own time is over.
     Over { resource: String },
-    Queued { resource: String, turn: Ticket, position: i64 },
+    Queued { resource: String, turn: Ticket, position: i64, kind: String },
     /// It already has a ticket for something else.
     NotQueued { resource: String, turn: Option<Ticket>, other: Ticket },
 }
@@ -184,7 +189,7 @@ impl Queue<'_> {
                 }
             };
             let position = self.position(&mine)?;
-            Ok(Answer::Queued { resource, turn, position })
+            Ok(Answer::Queued { resource, turn, position, kind: mine.kind })
         })
     }
 

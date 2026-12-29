@@ -5,7 +5,7 @@ use crate::detect::{self, Access};
 use crate::event::{Decision, Event, Kind, Moment};
 use crate::hierarchy::{Agent, Identity, Order, Ranks, ACTIVE, REPORT_FIELDS};
 use crate::store::{home, private_file, private_folder, read_json, repairable, write_json, Store};
-use crate::tickets::{Answer, Queue};
+use crate::tickets::{ending, Answer, Queue};
 use crate::util::{broken, clean, one_line, quote, re, refuse, shell_path, text, truthy, Fail, Res};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -147,7 +147,7 @@ impl Engine {
                     Yes, back of the queue: {command} ticket renew --me {me} --resource \"{name}\"\n\
                     No: {command} ticket release --me {me} --resource \"{name}\"", me = me.code)
             } else {
-                format!("[Mil-AI] It is your turn on \"{name}\". Use it within {left} seconds or the turn passes on.")
+                format!("[Mil-AI] It is your turn on \"{name}\". Use it within {left} seconds or the turn passes on.{}", ending(&ticket.kind))
             }
         }).collect();
         let unread = || -> Res<_> {
@@ -372,8 +372,8 @@ impl Engine {
             Answer::NotQueued { resource, turn, other } => format!("\"{resource}\" is in use by {}, so this action was not run. You are not in the queue, because you already have a ticket for \"{}\" and only one at a time is allowed. \
                 Release it first ({command} ticket release --me {} --resource \"{}\") or try again later.",
                 self.label(turn.as_ref().map_or("", |turn| &turn.owner))?, other.resource, me.code, other.resource),
-            Answer::Queued { resource, turn, position } => format!("\"{resource}\" is in use by {}, so this action was not run. You are in the queue at position {position}. Do other work that does not need it and try again when told it is your turn. \
-                With nothing else to do, wait for the turn (in the background if you can): {command} ticket wait --me {} --resource \"{resource}\"", self.label(&turn.owner)?, me.code),
+            Answer::Queued { resource, turn, position, kind } => format!("\"{resource}\" is in use by {}, so this action was not run. You are in the queue at position {position}. Do other work that does not need it and try again when told it is your turn.{} \
+                With nothing else to do, wait for the turn (in the background if you can): {command} ticket wait --me {} --resource \"{resource}\"", self.label(&turn.owner)?, ending(&kind), me.code),
         };
         let others = self.news(event, &me)?.into_iter().filter(|line| !line.contains("Your time on")).collect();
         Ok(deny(refusal, others))
