@@ -85,8 +85,12 @@ pub fn read_json(name: &str) -> Res<Value> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(json!({})),
         Err(error) => return broken(format!("{}: {error}", file.display())),
     };
-    serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|error| Fail::Broken(format!("{} is not valid JSON ({error}). Fix or delete it.", file.display())))
+    let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|error| Fail::InFile(file.clone(), format!("{} is not valid JSON ({error}). Correct or delete it.", file.display())))?;
+    if !value.is_object() {
+        return Err(Fail::InFile(file.clone(), format!("{} must contain an object: {{ ... }}. Correct or delete it.", file.display())));
+    }
+    Ok(value)
 }
 
 /// Replaces a JSON file in one step, so a reader never sees half a file.
@@ -109,6 +113,104 @@ pub fn write_json(name: &str, value: &Value) -> Res<()> {
     }
 }
 
+const DAY_MS: i64 = 86_400_000;
+
+fn damaged(error: &Fail) -> bool {
+    let text = error.to_string();
+    text.contains("file is not a database") || text.contains("database disk image is malformed")
+}
+
+/// Whoever opens the register at the instant it is replaced may not write to it: opening it again is enough.
+fn replaced(error: &Fail) -> bool {
+    error.to_string().contains("attempt to write a readonly database")
+}
+
+/// Errors that repairing() solves: nobody else should handle them.
+pub fn repairable(error: &Fail) -> bool {
+    damaged(error) || replaced(error)
+}
+
+/// Runs the work. If the register turns out to be damaged, puts it aside and runs it again with a new one.
+pub fn repairing<T>(mut work: impl FnMut() -> Res<T>) -> Res<T> {
+    let mut repaired = false;
+    let mut attempt = 0;
+    loop {
+        match work() {
+            Err(error) if damaged(&error) && !repaired => {
+                repaired = true;
+                put_aside()?;
+            }
+            Err(error) if replaced(&error) && attempt < 20 => std::thread::sleep(Duration::from_millis(50)),
+            other => return other,
+        }
+        attempt += 1;
+    }
+}
+
+/// Only one process at a time gets here, and each checks again: another may have repaired the register already.
+fn put_aside() -> Res<()> {
+    let home = home()?;
+    let lock = home.join("repair.lock");
+    let mut attempt = 0;
+    while let Err(error) = std::fs::create_dir(&lock) {
+        // Windows denies access for an instant while another process is deleting the lock.
+        if !matches!(error.kind(), std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::PermissionDenied) {
+            return Err(error.into());
+        }
+        let old = std::fs::metadata(&lock).and_then(|data| data.modified()).ok().and_then(|moment| moment.elapsed().ok()).is_some_and(|age| age.as_secs() > 30);
+        if old {
+            let _ = std::fs::remove_dir_all(&lock);
+        } else if attempt >= 200 {
+            return broken(format!("The register is damaged. Close every session, then delete {}.", home.join("register.db").display()));
+        } else {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        attempt += 1;
+    }
+    let result = replace_register(&home);
+    let _ = std::fs::remove_dir_all(&lock);
+    result
+}
+
+fn replace_register(home: &Path) -> Res<()> {
+    let healthy = Store::open().and_then(|store| store.get("PRAGMA quick_check(1)", &[], |row| row.get::<_, String>(0)));
+    match healthy {
+        Ok(answer) if answer.as_deref() == Some("ok") => return Ok(()),
+        Err(error) if !damaged(&error) => return Err(error),
+        _ => {}
+    }
+    let moment = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |passed| passed.as_millis() as i64);
+    let name = Store::start(Connection::open_in_memory()?)?.iso(moment)?.replace([':', '.'], "-");
+    let folder = home.join("damaged").join(name);
+    private_folder(&folder)?;
+    // The new register is ready, with its note, before anyone can see it: no agent can enter it without being told.
+    const NEW: &str = "register.new.db";
+    for name in [NEW, "register.new.db-wal", "register.new.db-shm"] {
+        let _ = std::fs::remove_file(home.join(name));
+    }
+    Store::open_in(home, NEW)?.log("register-replaced", "", &folder.to_string_lossy(), "")?;
+    // The register goes last and in one step: until then, whoever stops halfway leaves it to be found damaged again.
+    move_file(&home.join("register.db-wal"), &folder.join("register.db-wal"))?;
+    move_file(&home.join("register.db-shm"), &folder.join("register.db-shm"))?;
+    std::fs::copy(home.join("register.db"), folder.join("register.db"))?;
+    move_file(&home.join(NEW), &home.join("register.db"))
+}
+
+fn move_file(from: &Path, to: &Path) -> Res<()> {
+    let mut attempt = 0;
+    while let Err(error) = std::fs::rename(from, to) {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            break;
+        }
+        if attempt >= 60 {
+            return broken(format!("The register is damaged and another program is using it. Close every session, then delete {}.", home()?.join("register.db").display()));
+        }
+        attempt += 1;
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
+
 pub struct Store {
     db: Connection,
     inside: Cell<bool>,
@@ -118,7 +220,7 @@ pub struct Store {
 
 impl Store {
     pub fn open() -> Res<Store> {
-        Store::open_in(&home()?)
+        Store::open_in(&home()?, "register.db")
     }
 
     #[cfg(test)]
@@ -126,9 +228,9 @@ impl Store {
         Store::start(Connection::open_in_memory().expect("memory")).expect("register")
     }
 
-    fn open_in(folder: &Path) -> Res<Store> {
-        private_folder(folder)?;
-        let file = folder.join("register.db");
+    fn open_in(folder: &Path, name: &str) -> Res<Store> {
+        private_folder(folder).map_err(|error| Fail::Broken(format!("The data folder {} cannot be used ({error}).", folder.display())))?;
+        let file = folder.join(name);
         #[cfg(unix)]
         {
             use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -171,6 +273,46 @@ impl Store {
 
     fn version(&self) -> Res<usize> {
         Ok(self.db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? as usize)
+    }
+
+    /// Once a day, deletes what is older than the days to keep: whole sessions, never part of one. A session with something
+    /// unfinished is kept three times as long, counted from its last trace: it may have ended without telling anyone.
+    pub fn tidy(&self, keep_days: f64) -> Res<()> {
+        let now = self.now();
+        let last = self.get("SELECT MAX(at) FROM log WHERE event = 'cleanup'", &[], |row| row.get::<_, Option<i64>>(0))?.flatten();
+        if keep_days == 0.0 || last.is_some_and(|last| now - last < DAY_MS) {
+            return Ok(());
+        }
+        let kept = (keep_days * DAY_MS as f64) as i64;
+        let limit = now - kept;
+        // Deleted text is overwritten, not only forgotten.
+        self.get("PRAGMA secure_delete = ON", &[], |_| Ok(()))?;
+        self.tx(|| {
+            self.run("CREATE TEMP TABLE old AS SELECT code, session FROM agents WHERE (platform, session) IN (
+                SELECT a.platform, a.session FROM agents a LEFT JOIN (SELECT agent, MAX(at) AS at FROM log GROUP BY agent) l ON l.agent = a.code
+                GROUP BY a.platform, a.session
+                HAVING MAX(MAX(a.created, COALESCE(a.started, 0), COALESCE(a.ended, 0), COALESCE(l.at, 0)))
+                    < CASE WHEN SUM(a.status IN ('pending', 'active', 'reported', 'correcting')) > 0 THEN ? ELSE ? END)", &[&(now - 3 * kept), &limit])?;
+            self.run("DELETE FROM operations WHERE ticket IN (SELECT id FROM tickets WHERE owner IN (SELECT code FROM old))", &[])?;
+            self.run("DELETE FROM tickets WHERE owner IN (SELECT code FROM old)", &[])?;
+            self.run("DELETE FROM messages WHERE recipient IN (SELECT code FROM old) OR (read = 1 AND at < ?)", &[&limit])?;
+            self.run("DELETE FROM commands WHERE general IN (SELECT code FROM old)", &[])?;
+            self.run("DELETE FROM children WHERE session IN (SELECT session FROM old)", &[])?;
+            self.run("DELETE FROM agents WHERE code IN (SELECT code FROM old)", &[])?;
+            self.run("DROP TABLE old", &[])?;
+            // The traces of unfinished sessions say how long ago they were alive.
+            self.run("DELETE FROM log WHERE at < ? AND (agent IS NULL OR agent NOT IN (SELECT code FROM agents))", &[&limit])?;
+            self.run("DELETE FROM log WHERE at < ? AND agent IN (SELECT code FROM agents WHERE session NOT IN (
+                SELECT session FROM agents WHERE status IN ('pending', 'active', 'reported', 'correcting')))", &[&limit])?;
+            self.log("cleanup", "", "", "")
+        })?;
+        for item in std::fs::read_dir(home()?.join("damaged")).into_iter().flatten().flatten() {
+            let age = item.metadata().and_then(|data| data.modified()).ok().and_then(|moment| moment.elapsed().ok());
+            if age.is_some_and(|age| age.as_millis() as i64 > kept) {
+                let _ = std::fs::remove_dir_all(item.path());
+            }
+        }
+        Ok(())
     }
 
     pub fn now(&self) -> i64 {

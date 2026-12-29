@@ -1,8 +1,8 @@
 // Mil-AI. Copyright Lorenzo Massaia. Licensed under PolyForm Noncommercial 1.0.0; commercial use requires a license.
 
 use crate::event::{Event, Kind};
-use crate::store::{read_json, write_json, Store};
-use crate::util::{broken, canonical, clip, follow_links, re, resolve, shell_path, text, Res};
+use crate::store::{home, read_json, write_json, Store};
+use crate::util::{canonical, clip, follow_links, re, resolve, shell_path, text, Fail, Res};
 use regex::Regex;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -252,12 +252,18 @@ pub fn tool_key(tool: &str, action: Option<&str>) -> String {
     action.map_or_else(|| tool.to_string(), |item| format!("{tool}#{}", item.to_lowercase()))
 }
 
+fn bad_rules<T>(text: impl Fn(&str) -> String) -> Res<T> {
+    let file = home()?.join("rules.json");
+    let text = text(&file.display().to_string());
+    Err(Fail::InFile(file, text))
+}
+
 fn matches_rule(rule: &Value, event: &Event, project: &str, action: Option<&str>) -> Res<bool> {
     let test = |name: &str, value: Option<&str>| -> Res<bool> {
         let Some(pattern) = rule.get(name).and_then(Value::as_str) else { return Ok(true) };
         match Regex::new(&format!("(?i){pattern}")) {
             Ok(pattern) => Ok(value.is_some_and(|item| pattern.is_match(item))),
-            Err(_) => broken(format!("A rule in rules.json has a \"{name}\" that is not a valid expression: {pattern}")),
+            Err(_) => bad_rules(|file| format!("A rule in {file} has an expression that is not valid: {pattern}")),
         }
     };
     let command = (event.kind == Kind::Shell).then_some(event.command.as_str());
@@ -300,14 +306,20 @@ pub fn classify(event: &Event) -> Res<Facts> {
     let resource_of = |item: &Value| text(item, "resource").to_string();
 
     let rules = read_json("rules.json")?;
+    if rules.get("rules").is_some_and(|list| !list.is_array()) {
+        return bad_rules(|file| format!("\"rules\" in {file} must be a list: [ ... ]."));
+    }
     for rule in rules.get("rules").and_then(Value::as_array).into_iter().flatten() {
+        if !rule.is_object() {
+            return bad_rules(|file| format!("Every rule in {file} must be an object: {{ ... }}."));
+        }
         if !matches_rule(rule, event, &project, action.as_deref())? {
             continue;
         }
         return match (text(rule, "access"), text(rule, "resource")) {
             ("free", _) => result(Access::Free, vec![], vec![]),
             ("exclusive", name) if !name.is_empty() => result(Access::Exclusive, vec![resource_id(name, &project, rule.get("scope").and_then(Value::as_str))], vec![]),
-            _ => broken(format!("A rule in rules.json needs \"access\": \"free\", or \"access\": \"exclusive\" with a \"resource\": {rule}")),
+            _ => bad_rules(|file| format!("A rule in {file} needs \"access\": \"free\", or \"access\": \"exclusive\" with a \"resource\": {rule}")),
         };
     }
     match event.kind {

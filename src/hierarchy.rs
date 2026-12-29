@@ -2,6 +2,7 @@
 
 use crate::config::{ranks_in_use, Config};
 use crate::store::Store;
+use crate::event::Moment;
 use crate::util::{clip, one_line, re, refuse, Res};
 use rusqlite::Row;
 use std::collections::HashMap;
@@ -231,7 +232,27 @@ impl Ranks<'_> {
     }
 
     /// The register entry of whoever is acting.
-    pub fn identify(&self, who: &Who, project: &str) -> Res<Identity> {
+    /// After a damaged register was replaced, whoever was already working has a new code and does not know it.
+    fn welcome_back(&self, item: Agent, moment: Moment) -> Res<Identity> {
+        if ![Moment::SessionStart, Moment::AgentStart, Moment::BeforeModel].contains(&moment) {
+            let day = self.store.now() - 86_400_000;
+            let lost = self.store.get("SELECT subject FROM log WHERE event = 'register-replaced' AND at > ? ORDER BY id DESC LIMIT 1", &[&day], |row| row.get::<_, String>(0))?;
+            if let Some(file) = lost {
+                let next = if item.kind == "general" { "Tell the user, and take a new ticket for anything you were using." } else { "Finish your work and report to your superior as usual." };
+                self.store.message("Mil-AI", &item.code, &format!("The register was damaged, so a new one was started. Orders, tickets and reports given before are no longer known. \
+                    The old file is in {file}. Your code is now {}. {next}", item.code))?;
+            }
+        }
+        Ok(Identity::Known(item))
+    }
+
+    /// The same call was accepted a moment ago: two copies of Mil-AI are checking it.
+    pub fn already_given(&self, session: &str, call: &str) -> Res<bool> {
+        Ok(!call.is_empty() && self.store.exists("SELECT 1 FROM agents WHERE session = ? AND call_id = ? AND status = 'pending' AND created > ?",
+            &[&session, &call, &(self.store.now() - 10_000)])?)
+    }
+
+    pub fn identify(&self, who: &Who, project: &str, moment: Moment) -> Res<Identity> {
         if let Some(known) = self.by_key(who)? {
             return Ok(Identity::Known(known));
         }
@@ -242,7 +263,7 @@ impl Ranks<'_> {
             let fresh = Agent { key: Some(who.key()), platform: who.platform.clone(), session: who.session.clone(), status: "active".into(),
                 started: Some(self.store.now()), project: Some(project.to_string()), ..Agent::default() };
             if who.agent.is_none() {
-                return Ok(Identity::Known(self.insert(Agent { code: self.new_code("G")?, kind: "general".into(), max_sub: self.max(0), top_level: Some(1), ..fresh })?));
+                return self.welcome_back(self.insert(Agent { code: self.new_code("G")?, kind: "general".into(), max_sub: self.max(0), top_level: Some(1), ..fresh })?, moment);
             }
             let orders = self.pending_orders(&who.session)?;
             let same: Vec<&Agent> = orders.iter().filter(|order| who.agent_type.is_none() || order.agent_type == who.agent_type).collect();
@@ -252,11 +273,11 @@ impl Ranks<'_> {
             if !orders.is_empty() {
                 return Ok(Identity::Unlinked(orders));
             }
-            let superior = match self.identify(&who.main(), project)? {
+            let superior = match self.identify(&who.main(), project, moment)? {
                 Identity::Known(main) => Some(main.code),
                 Identity::Unlinked(_) => None,
             };
-            Ok(Identity::Known(self.insert(Agent { code: self.new_code("A")?, kind: "service".into(), level: 3, depth: 1, superior, agent_type: who.agent_type.clone(), ..fresh })?))
+            self.welcome_back(self.insert(Agent { code: self.new_code("A")?, kind: "service".into(), level: 3, depth: 1, superior, agent_type: who.agent_type.clone(), ..fresh })?, moment)
         })
     }
 

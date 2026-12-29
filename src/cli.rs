@@ -3,7 +3,7 @@
 use crate::detect;
 use crate::engine::Engine;
 use crate::hierarchy::{agent, is_nothing, parse_fields, Agent, Order, Verdict, REPORT_FIELDS};
-use crate::store::{home, private_file, private_folder, read_json, write_json};
+use crate::store::{home, private_file, private_folder, write_json};
 use crate::tickets::{Answer, Renewal};
 use crate::util::{one_line, plain_name, quote, re, refuse, text, unsigned, Fail, Res};
 use serde_json::{json, Value};
@@ -537,7 +537,7 @@ impl Cli<'_> {
             return refuse("--use must be noncommercial or commercial.");
         }
         self.engine.store.tx(|| {
-            let mut user = read_json("user.json")?;
+            let mut user = json!({});
             user["use"] = json!(used);
             user["answeredAt"] = json!(self.engine.store.now());
             write_json("user.json", &user)

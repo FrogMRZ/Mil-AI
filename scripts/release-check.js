@@ -40,6 +40,12 @@ function check(root) {
   visit(root);
 
   const manifest = JSON.parse(read("package.json"));
+  for (const platform of fs.readdirSync(path.join(root, "adapters"))) {
+    for (const name of ["plugin.json", "gemini-extension.json"]) {
+      const file = path.join("adapters", platform, name);
+      if (fs.existsSync(path.join(root, file)) && JSON.parse(read(file)).version !== manifest.version) problems.push(`${file.replace(/\\/g, "/")} has another version: run npm run set-version ${manifest.version}.`);
+    }
+  }
   for (const kind of ["dependencies", "optionalDependencies", "peerDependencies", "bundledDependencies"]) {
     if (manifest[kind] && Object.keys(manifest[kind]).length) problems.push(`package.json lists ${kind}: check that each license allows selling commercial licenses.`);
   }

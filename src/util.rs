@@ -14,6 +14,8 @@ pub enum Fail {
     Refused(String),
     /// Something broke.
     Broken(String),
+    /// An error solved by correcting one file, which the agent may do itself.
+    InFile(PathBuf, String),
 }
 
 pub type Res<T> = Result<T, Fail>;
@@ -21,7 +23,7 @@ pub type Res<T> = Result<T, Fail>;
 impl fmt::Display for Fail {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Fail::Refused(text) | Fail::Broken(text) => out.write_str(text),
+            Fail::Refused(text) | Fail::Broken(text) | Fail::InFile(_, text) => out.write_str(text),
         }
     }
 }

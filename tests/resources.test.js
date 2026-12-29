@@ -140,11 +140,12 @@ test("nobody acts in another's name, and our command cannot hide other commands"
 
 test("a failing check stops exclusive actions with a clear message, and only those", async (t) => {
   const box = sandbox(t);
-  fs.writeFileSync(path.join(box.home, "config.json"), "{ broken");
+  box.home = path.join(box.folder, "not-a-folder");
+  fs.writeFileSync(box.home, "");
   for (const [tool, input] of [["Bash", { command: "ls" }], ["Write", { file_path: "a" }], [TOOL, {}]]) {
     const answer = await use(box, tool, input, "c1");
     assert.ok(answer.denied, tool);
-    assert.match(answer.reason, /The check failed: .*config\.json is not valid JSON/);
+    assert.match(answer.reason, /The check failed: The data folder .*not-a-folder cannot be used/);
   }
   const read = await use(box, "Read", { file_path: "a" }, "c2");
   assert.equal(read.denied, false);

@@ -12,6 +12,7 @@
     "third-party": "node scripts/third-party.js",
     "build": "node scripts/build.js",
     "release-check": "node scripts/release-check.js",
+    "set-version": "node scripts/set-version.js",
     "test": "cargo test && node scripts/build.js && node --test \"tests/*.test.js\""
   }
 }

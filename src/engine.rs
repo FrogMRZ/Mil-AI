@@ -4,7 +4,7 @@ use crate::config::Config;
 use crate::detect::{self, Access};
 use crate::event::{Decision, Event, Kind, Moment};
 use crate::hierarchy::{Agent, Identity, Order, Ranks, ACTIVE, REPORT_FIELDS};
-use crate::store::{home, private_file, private_folder, read_json, write_json, Store};
+use crate::store::{home, private_file, private_folder, read_json, repairable, write_json, Store};
 use crate::tickets::{Answer, Queue};
 use crate::util::{broken, clean, one_line, quote, re, refuse, shell_path, text, truthy, Fail, Res};
 use serde_json::{json, Value};
@@ -111,7 +111,7 @@ impl Engine {
     }
 
     fn identify(&self, event: &Event) -> Res<Identity> {
-        self.ranks().identify(&event.who, &detect::project_root(event.folder()))
+        self.ranks().identify(&event.who, &detect::project_root(event.folder()), event.moment)
     }
 
     /// Things the agent must know now: a question about its ticket, its turn, messages, reports to judge.
@@ -128,11 +128,17 @@ impl Engine {
                 format!("[Mil-AI] It is your turn on \"{name}\". Use it within {left} seconds or the turn passes on.")
             }
         }).collect();
-        let inbox = self.store.all("SELECT id, sender, body FROM messages WHERE recipient = ? AND read = 0 ORDER BY id", &[&me.code],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?;
-        let reports: Vec<Agent> = self.ranks().awaiting_judgment(&me.code)?.into_iter().filter(|item| !item.announced).collect();
+        let unread = || -> Res<_> {
+            let inbox = self.store.all("SELECT id, sender, body FROM messages WHERE recipient = ? AND read = 0 ORDER BY id", &[&me.code],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?;
+            let reports: Vec<Agent> = self.ranks().awaiting_judgment(&me.code)?.into_iter().filter(|item| !item.announced).collect();
+            Ok((inbox, reports))
+        };
+        let (mut inbox, mut reports) = unread()?;
         if !inbox.is_empty() || !reports.is_empty() {
             self.store.tx(|| {
+                // Another process may have delivered them in the meantime.
+                (inbox, reports) = unread()?;
                 for (id, ..) in &inbox {
                     self.store.run("UPDATE messages SET read = 1 WHERE id = ?", &[id])?;
                 }
@@ -175,7 +181,8 @@ impl Engine {
             return Ok(String::new());
         }
         self.store.tx(|| {
-            let mut user = read_json("user.json")?;
+            // A question is not worth an error: it is asked again.
+            let mut user = read_json("user.json").unwrap_or_else(|_| json!({}));
             let recently = user.get("askedAt").and_then(Value::as_i64).is_some_and(|moment| moment != 0 && self.store.now() - moment < 600_000);
             if truthy(user.get("use")) || text(&user, "askedSession") == event.who.session || recently {
                 return Ok(String::new());
@@ -195,7 +202,8 @@ impl Engine {
         let shell = if cfg!(windows) && !command.starts_with('&') { " In PowerShell, write & before it." } else { "" };
         if me.level == 0 {
             let usable = ranks.usable().iter().map(|level| ranks.name(*level)).collect::<Vec<_>>().join(", ");
-            return Ok(format!("[Mil-AI] You are the {}, code {}. Only you talk to the user, in the user's language.\n\
+            let problem = self.config.problem.as_ref().map_or(String::new(), |text| format!("[Mil-AI] Tell the user: {text}\n\n"));
+            return Ok(format!("{problem}[Mil-AI] You are the {}, code {}. Only you talk to the user, in the user's language.\n\
                 Ranks usable here: {usable} (this platform allows {} level(s) of subagents). At most {} active direct subordinates.\n\
                 Create an agent only when you cannot do the work quickly yourself, and give it the lowest sufficient rank. Before creating one, load the Mil-AI hierarchy skill: incomplete orders are rejected.\n\
                 Busy shared resources need a ticket; hooks handle single actions automatically. For longer use, load the Mil-AI tickets skill.\n\
@@ -274,6 +282,9 @@ impl Engine {
             let context = crate::cli::Context { cwd: event.cwd.clone(), max_wait: Some(90.0), in_hook: true };
             let result = crate::cli::run(self, args, &context, &mut lines);
             if let Err(error) = &result {
+                if repairable(error) {
+                    return Err(error.clone());
+                }
                 lines.push(format!("[Mil-AI] {error}"));
             }
             let folder = home()?.join("results");
@@ -357,12 +368,15 @@ impl Engine {
     fn before_spawn(&self, event: &Event, me: &Agent) -> Res<Decision> {
         let ranks = self.ranks();
         if event.anonymous && !event.orders.iter().all(|order| order.service) {
-            if let Some(running) = ranks.active_subordinates(&me.code)?.iter().find(|item| item.status != "reported") {
+            if let Some(running) = ranks.active_subordinates(&me.code)?.iter().find(|item| item.status != "reported" && item.call_id.as_deref() != Some(event.call.as_str())) {
                 return Ok(deny(format!("On this platform subagents cannot be told apart, so only one works at a time. Wait for \"{}\" to finish.", running.order()), vec![]));
             }
         }
         // One call may create several agents: either every order is accepted or none is.
         let result = self.store.tx(|| {
+            if ranks.already_given(&me.session, &self.call_of(event, 0))? {
+                return Ok(true);
+            }
             for (index, order) in event.orders.iter().enumerate() {
                 let call = self.call_of(event, index);
                 let answer = if order.opaque { ranks.commission_filed(me, order, Some(&call), &self.command) } else { ranks.commission(me, order, Some(&call)) };
@@ -371,12 +385,13 @@ impl Engine {
                     other => other?,
                 };
             }
-            Ok(())
+            Ok(false)
         });
         match result {
             Err(Fail::Refused(reason)) => Ok(deny(reason, vec![])),
             Err(error) => Err(error),
-            Ok(()) => Ok(allow(self.news(event, me)?)),
+            Ok(true) => self.tell(event, me, vec!["[Mil-AI] This order was checked twice: the JavaScript and the Rust version of Mil-AI are probably both installed. Everything goes on, but ask the user to uninstall one of the two.".into()]),
+            Ok(false) => Ok(allow(self.news(event, me)?)),
         }
     }
 
@@ -477,6 +492,12 @@ impl Engine {
         let main = Event { who: event.who.main(), ..event.clone() };
         let Identity::Known(me) = self.identify(&main)? else { return broken("The main conversation could not be registered.") };
         self.store.run("UPDATE agents SET status = 'active', ended = NULL WHERE code = ?", &[&me.code])?;
+        // Housekeeping can wait for another day.
+        if let Err(error) = self.store.tidy(self.config.keep_days) {
+            if repairable(&error) {
+                return Err(error);
+            }
+        }
         if event.silent && event.introduce {
             return Ok(Decision::default());
         }

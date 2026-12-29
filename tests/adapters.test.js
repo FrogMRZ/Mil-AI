@@ -84,7 +84,8 @@ describe("every platform", { concurrency: 4 }, () => {
 
     test(`${platform.name}: a failing check blocks exclusive actions only`, async (t) => {
       const box = sandbox(t);
-      fs.writeFileSync(path.join(box.home, "config.json"), "{ broken");
+      box.home = path.join(box.folder, "not-a-folder");
+      fs.writeFileSync(box.home, "");
       for (const tool of [tools.shell("ls"), tools.write("a"), tools.external("studio", "Launch", {}), tools.spawn(order())]) {
         const answer = await before(box, {}, tool, "c1");
         assert.ok(answer.denied, tool[0]);

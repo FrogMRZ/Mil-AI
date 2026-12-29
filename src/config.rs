@@ -1,7 +1,7 @@
 // Mil-AI. Copyright Lorenzo Massaia. Licensed under PolyForm Noncommercial 1.0.0; commercial use requires a license.
 
 use crate::store::read_json;
-use crate::util::Res;
+use crate::util::{Fail, Res};
 use serde_json::Value;
 
 pub struct Rank {
@@ -16,13 +16,22 @@ pub struct Config {
     pub grace_seconds: f64,
     pub overrun_minutes: f64,
     pub wait_seconds: f64,
+    /// 0 keeps everything.
+    pub keep_days: f64,
+    /// A mistake in config.json, to be told to the user.
+    pub problem: Option<String>,
     user: Value,
 }
 
 impl Config {
     /// Defaults merged with the optional config.json. A bad value falls back to its default.
     pub fn load() -> Res<Config> {
-        Ok(Config::from(read_json("config.json")?))
+        match read_json("config.json") {
+            Ok(user) => Ok(Config::from(user)),
+            // Names, limits and times are not worth stopping the work: the defaults do.
+            Err(Fail::InFile(_, text)) => Ok(Config { problem: Some(format!("{text} Until then, the default settings apply.")), ..Config::from(Value::Null) }),
+            Err(error) => Err(error),
+        }
     }
 
     pub fn from(user: Value) -> Config {
@@ -41,6 +50,8 @@ impl Config {
             grace_seconds: positive("graceSeconds", 60.0),
             overrun_minutes: positive("overrunMinutes", 10.0),
             wait_seconds: positive("waitSeconds", 90.0),
+            keep_days: if user.get("keepDays").and_then(Value::as_f64) == Some(0.0) { 0.0 } else { positive("keepDays", 30.0) },
+            problem: None,
             user,
         }
     }
