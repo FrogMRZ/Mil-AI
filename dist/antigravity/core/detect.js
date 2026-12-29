@@ -39,11 +39,11 @@ function projectRoot(start) {
  */
 function mainFolder(marker) {
   try {
-    const link = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(marker, "utf8"));
+    const link = /^gitdir:\s*(.+)$/m.exec(onePath(marker));
     const target = link && path.resolve(path.dirname(marker), link[1].trim());
     const main = target && /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$/.exec(target);
     if (!main || followLinks(path.join(target, "gitdir")).remote) return null;
-    const back = fs.readFileSync(path.join(target, "gitdir"), "utf8").trim();
+    const back = onePath(path.join(target, "gitdir")).trim();
     return canonical(path.resolve(target, back)) === canonical(marker) ? main[1] : null;
   } catch {
     return null;
@@ -56,6 +56,14 @@ function mainFolder(marker) {
  * for such a path, so only a drive letter counts as this computer. A path too long to be real is not opened either.
  */
 const LONGEST_PATH = 4096;
+
+/** The text of a file in which Git keeps one path. A huge one, or one that is not a real file, would hold the agent up. */
+function onePath(file) {
+  const stat = fs.statSync(file);
+  if (!stat.isFile() || stat.size > LONGEST_PATH) throw new Error(`${file} does not hold a path.`);
+  return fs.readFileSync(file, "utf8");
+}
+
 function followLinks(file) {
   let current = path.resolve(file);
   if (current.length > LONGEST_PATH) return { file: current, remote: true };
