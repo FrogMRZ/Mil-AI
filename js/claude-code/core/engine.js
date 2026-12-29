@@ -25,7 +25,10 @@ function ownCommand(command) {
   // breaks the text at a double quote or at a final backslash, and Bash joins a line that ends with a backslash.
   // PowerShell also drops empty words. Typographic quotes count as quotes in PowerShell.
   const pattern = /[ \t]*(?:"((?:[^"`$\\\u201C-\u201F]|\\(?!["\\\n]))+)"|'((?:[^'"\\\u2018-\u201B]|\\(?!'))+)'|(--[\w-]+(?:=[\w./:@+-]*)?|[\w./:][\w./:=@+-]*))(?=[ \t]|$)/y;
-  const text = String(command).trim();
+  const raw = String(command);
+  const text = raw.trim();
+  // To a shell, a special space such as U+00A0 is part of a word: before the program it would name another program.
+  if (/[^ \t\n]/.test(raw.replace(text, ""))) return null;
   // Shells drop some invisible characters, which could hide an option.
   if (/[\0-\x08\x0b-\x1f\x7f]/.test(text)) return null;
   while (pattern.lastIndex < text.length) {

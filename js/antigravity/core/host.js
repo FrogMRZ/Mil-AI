@@ -11,11 +11,32 @@
  *   warn(message)        a warning for the user, in the platform's format
  *   gate(input)          true when the message asks permission for an action that may need a shared resource
  */
+const NAMES = ["hook_event_name", "hookEventName", "session_id", "sessionId", "agent_id", "subagentId", "parent_session_id", "conversationId", "rootConversationId",
+  "cwd", "workspaceRoot", "tool_name", "toolName"];
+const ARGUMENTS = ["command", "CommandLine", "file_path", "notebook_path", "path", "Path", "target_file", "prompt", "message"];
+
+/** What is not text where text is expected cannot be checked: read as empty, it would pass. */
+function requireText(object, keys) {
+  for (const key of keys) {
+    const value = object && typeof object === "object" ? object[key] : null;
+    if (value !== undefined && value !== null && typeof value !== "string") throw new Error(`"${key}" is not text.`);
+  }
+}
+
+function read(text) {
+  const input = JSON.parse(text);
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("the message is not an object.");
+  requireText(input, NAMES);
+  requireText(input.toolCall, ["name"]);
+  return input;
+}
+
 function run(adapter, input) {
   const [major, minor] = process.versions.node.split(".").map(Number);
   if (major < 22 || (major === 22 && minor < 13)) throw new Error(`Mil-AI needs Node.js 22.13 or later; this is ${process.versions.node}.`);
   const event = adapter.translate(input);
   if (!event || !event.event) return null;
+  if (["shell", "write", "spawn"].includes(event.type)) requireText(event.input, ARGUMENTS);
   // Enough to recognize a collision; searching a huge output would keep the agent waiting.
   if (event.error) event.error = event.error.slice(0, 20000);
   return require("./store").repairing(() => {
@@ -56,7 +77,7 @@ function serve(adapter) {
   let input = null;
   let output;
   try {
-    input = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    input = read(require("node:fs").readFileSync(0, "utf8"));
     output = run(adapter, input);
   } catch (error) {
     output = onError(adapter, input, error);
