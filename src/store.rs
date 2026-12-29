@@ -82,7 +82,8 @@ pub fn read_json(name: &str) -> Res<Value> {
     let file = home()?.join(name);
     let text = match std::fs::read_to_string(&file) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(json!({})),
+        // A data folder that is not a folder is explained by whoever opens the register.
+        Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => return Ok(json!({})),
         Err(error) => return broken(format!("{}: {error}", file.display())),
     };
     let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
