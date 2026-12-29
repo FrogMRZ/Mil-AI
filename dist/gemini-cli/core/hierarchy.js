@@ -78,6 +78,23 @@ function create(store, config, levels) {
     return byCode(row.code);
   }
 
+  /** After a damaged register was replaced, whoever was already working has a new code and does not know it. */
+  function welcomeBack(agent, who) {
+    if (["session-start", "agent-start", "before-model"].includes(who.event)) return agent;
+    const lost = store.get("SELECT subject FROM log WHERE event = 'register-replaced' AND at > ? ORDER BY id DESC LIMIT 1", clock.now() - 86400000);
+    if (lost) {
+      store.run("INSERT INTO messages (sender, recipient, body, at) VALUES ('Mil-AI', ?, ?, ?)", agent.code,
+        `The register was damaged, so a new one was started. Orders, tickets and reports given before are no longer known. The old file is in ${lost.subject}. Your code is now ${agent.code}. `
+        + (agent.kind === "general" ? "Tell the user, and take a new ticket for anything you were using." : "Finish your work and report to your superior as usual."), clock.now());
+    }
+    return agent;
+  }
+
+  /** The same call was accepted a moment ago: two copies of Mil-AI are checking it. */
+  function alreadyGiven(session, callId) {
+    return Boolean(callId && store.get("SELECT 1 FROM agents WHERE session = ? AND call_id = ? AND status = 'pending' AND created > ?", session, callId, clock.now() - 10000));
+  }
+
   const keyOf = (who) => `${who.platform}:${who.session}:${who.agent || "main"}`;
   const general = (who) => store.get("SELECT * FROM agents WHERE key = ?", keyOf({ ...who, agent: null }));
 
@@ -110,16 +127,16 @@ function create(store, config, levels) {
       const again = store.get("SELECT * FROM agents WHERE key = ?", key);
       if (again) return again;
       if (!who.agent) {
-        return insert({ code: newCode("G"), key, platform: who.platform, session: who.session, kind: "general", level: 0,
-          depth: 0, max_sub: config.ranks[0].max, top_level: 1, status: "active", started: clock.now(), project });
+        return welcomeBack(insert({ code: newCode("G"), key, platform: who.platform, session: who.session, kind: "general", level: 0,
+          depth: 0, max_sub: config.ranks[0].max, top_level: 1, status: "active", started: clock.now(), project }), who);
       }
       const orders = pendingOrders(who.session);
       const sameType = orders.filter((order) => order.type === (who.agentType || order.type));
       if (sameType.length === 1) return bind(sameType[0], key);
       if (orders.length) return { unlinked: true, orders };
-      return insert({ code: newCode("A"), key, platform: who.platform, session: who.session, kind: "service", level: 3,
+      return welcomeBack(insert({ code: newCode("A"), key, platform: who.platform, session: who.session, kind: "service", level: 3,
         depth: 1, superior: identify({ ...who, agent: null }, project).code, type: who.agentType || null, max_sub: 0,
-        status: "active", started: clock.now(), project });
+        status: "active", started: clock.now(), project }), who);
     });
   }
 
@@ -315,7 +332,7 @@ function create(store, config, levels) {
     return { rows, render: (root) => { lines.length = 0; lines.push(describe(root)); walk(root, ""); return lines.join("\n"); } };
   }
 
-  return { activeSubordinates, awaitingJudgment, bindCall, byCode, chart, close, commander, commission, commissionFiled, creationFailed,
+  return { alreadyGiven, activeSubordinates, awaitingJudgment, bindCall, byCode, chart, close, commander, commission, commissionFiled, creationFailed,
     enlist, general, identify, judge, keyOf, rankName, report, usable };
 }
 

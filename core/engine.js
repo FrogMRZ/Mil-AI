@@ -9,7 +9,8 @@ const detect = require("./detect");
 const hierarchy = require("./hierarchy");
 const { clean, oneLine, quote } = require("./text");
 const tickets = require("./tickets");
-const { clock, home, open, readJson, writeJson } = require("./store");
+const { tidy } = require("./cleanup");
+const { clock, home, open, readJson, repairable, writeJson } = require("./store");
 
 const CLI = path.join(__dirname, "cli.js").replace(/\\/g, "/");
 const COMMAND = `node "${CLI}"`;
@@ -54,10 +55,13 @@ function create(levels) {
         + `Yes, back of the queue: ${COMMAND} ticket renew --me ${me.code} --resource "${ticket.resource}"\n`
         + `No: ${COMMAND} ticket release --me ${me.code} --resource "${ticket.resource}"`
       : `[Mil-AI] It is your turn on "${ticket.resource}". Use it within ${seconds(ticket.expires)} seconds or the turn passes on.`);
-    const inbox = store.all("SELECT * FROM messages WHERE recipient = ? AND read = 0 ORDER BY id", me.code);
-    const reports = ranks.awaitingJudgment(me.code).filter((agent) => !agent.announced);
+    const unread = () => [store.all("SELECT * FROM messages WHERE recipient = ? AND read = 0 ORDER BY id", me.code),
+      ranks.awaitingJudgment(me.code).filter((agent) => !agent.announced)];
+    let [inbox, reports] = unread();
     if (inbox.length || reports.length) {
       store.tx(() => {
+        // Another process may have delivered them in the meantime.
+        [inbox, reports] = unread();
         for (const message of inbox) store.run("UPDATE messages SET read = 1 WHERE id = ?", message.id);
         for (const agent of reports) store.run("UPDATE agents SET announced = 1 WHERE code = ?", agent.code);
       });
@@ -75,7 +79,8 @@ function create(levels) {
   function licenseQuestion(event) {
     if (!event.interactive) return "";
     return store.tx(() => {
-      const user = readJson("user.json", {});
+      let user = {};
+      try { user = readJson("user.json", {}); } catch { /* asked again: a question is not worth an error */ }
       const recently = user.askedAt && clock.now() - user.askedAt < 600000;
       if (user.use || user.askedSession === event.session || recently) return "";
       writeJson("user.json", { ...user, askedAt: clock.now(), askedSession: event.session });
@@ -88,7 +93,7 @@ function create(levels) {
   function briefing(me) {
     const usable = ranks.usable.map((level) => ranks.rankName(level));
     if (me.level === 0) {
-      return `[Mil-AI] You are the ${ranks.rankName(0)}, code ${me.code}. Only you talk to the user, in the user's language.\n`
+      return (config.problem ? `[Mil-AI] Tell the user: ${config.problem}\n\n` : "") + `[Mil-AI] You are the ${ranks.rankName(0)}, code ${me.code}. Only you talk to the user, in the user's language.\n`
         + `Ranks usable here: ${usable.join(", ")} (this platform allows ${levels} level(s) of subagents). At most ${me.max_sub} active direct subordinates.\n`
         + "Create an agent only when you cannot do the work quickly yourself, and give it the lowest sufficient rank. Before creating one, load the Mil-AI hierarchy skill: incomplete orders are rejected.\n"
         + "Busy shared resources need a ticket; hooks handle single actions automatically. For longer use, load the Mil-AI tickets skill.\n"
@@ -152,6 +157,7 @@ function create(levels) {
     try {
       require("./cli").main(args, (line) => lines.push(line), { cwd: event.cwd, levels, maxWait: event.maxWait || 90 });
     } catch (error) {
+      if (repairable(error)) throw error;
       code = 1;
       lines.push(`[Mil-AI] ${error.expected ? error.message : `Internal error: ${error.stack}`}`);
     }
@@ -185,17 +191,24 @@ function create(levels) {
     if (event.type === "spawn") {
       // One call may create several agents: either every order is accepted or none is.
       let refusal = null;
-      const running = event.anonymous && !event.service && ranks.activeSubordinates(me.code).find((item) => item.status !== "reported");
+      let twice = false;
+      const running = event.anonymous && !event.service && ranks.activeSubordinates(me.code).find((item) => item.status !== "reported" && item.call_id !== event.callId);
       if (running) return deny(`On this platform subagents cannot be told apart, so only one works at a time. Wait for "${running.order_id}" to finish.`);
       try {
-        store.tx(() => (event.orders || [event]).forEach((order, index) => {
-          const item = event.orders ? { ...order, callId: `${event.callId}#${index}` } : event;
-          const answer = item.opaque ? ranks.commissionFiled(me, item, COMMAND) : ranks.commission(me, item);
-          if (!answer.ok) throw Object.assign(new Error(answer.reason), { refusal: event.orders && event.orders.length > 1 ? `Agent ${index + 1}: ${answer.reason}` : answer.reason });
-        }));
+        store.tx(() => {
+          twice = ranks.alreadyGiven(me.session, event.orders ? `${event.callId}#0` : event.callId);
+          if (!twice) (event.orders || [event]).forEach((order, index) => {
+            const item = event.orders ? { ...order, callId: `${event.callId}#${index}` } : event;
+            const answer = item.opaque ? ranks.commissionFiled(me, item, COMMAND) : ranks.commission(me, item);
+            if (!answer.ok) throw Object.assign(new Error(answer.reason), { refusal: event.orders && event.orders.length > 1 ? `Agent ${index + 1}: ${answer.reason}` : answer.reason });
+          });
+        });
       } catch (error) {
         if (!error.refusal) throw error;
         refusal = error.refusal;
+      }
+      if (twice) {
+        return tell(["[Mil-AI] This order was checked twice: the JavaScript and the Rust version of Mil-AI are probably both installed. Everything goes on, but ask the user to uninstall one of the two."], event, me);
       }
       return refusal ? deny(refusal) : allow(notices(me, event));
     }
@@ -285,6 +298,12 @@ function create(levels) {
   function sessionStart(event) {
     const me = ranks.identify({ ...event, agent: null }, detect.projectRoot(event.project || event.cwd));
     store.run("UPDATE agents SET status = 'active', ended = NULL WHERE code = ?", me.code);
+    try {
+      tidy(store, config.keepDays);
+    } catch (error) {
+      // Housekeeping can wait for another day.
+      if (repairable(error)) throw error;
+    }
     if (event.silent && event.introduce) return allow([]);
     return allow([briefing(ranks.byCode(me.code)), licenseQuestion(event), ...notices(me)]);
   }

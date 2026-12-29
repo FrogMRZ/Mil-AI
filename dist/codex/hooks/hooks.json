@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hook.js\"",
-            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\hook.cmd\"",
+            "commandWindows": "cmd /c call \"${PLUGIN_ROOT}\\hook.cmd\"",
             "timeout": 120
           }
         ]
@@ -19,7 +19,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hook.js\"",
-            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\hook.cmd\"",
+            "commandWindows": "cmd /c call \"${PLUGIN_ROOT}\\hook.cmd\"",
             "timeout": 3
           }
         ]
@@ -31,7 +31,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hook.js\"",
-            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\hook.cmd\"",
+            "commandWindows": "cmd /c call \"${PLUGIN_ROOT}\\hook.cmd\"",
             "timeout": 120
           }
         ]
@@ -43,7 +43,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hook.js\"",
-            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\hook.cmd\"",
+            "commandWindows": "cmd /c call \"${PLUGIN_ROOT}\\hook.cmd\"",
             "timeout": 120
           }
         ]
@@ -55,7 +55,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hook.js\"",
-            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\hook.cmd\"",
+            "commandWindows": "cmd /c call \"${PLUGIN_ROOT}\\hook.cmd\"",
             "timeout": 3
           }
         ]
@@ -67,7 +67,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hook.js\"",
-            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\hook.cmd\"",
+            "commandWindows": "cmd /c call \"${PLUGIN_ROOT}\\hook.cmd\"",
             "timeout": 120
           }
         ]
@@ -79,7 +79,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hook.js\"",
-            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\hook.cmd\"",
+            "commandWindows": "cmd /c call \"${PLUGIN_ROOT}\\hook.cmd\"",
             "timeout": 120
           }
         ]
@@ -92,7 +92,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hook.js\"",
-            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\hook.cmd\"",
+            "commandWindows": "cmd /c call \"${PLUGIN_ROOT}\\hook.cmd\"",
             "timeout": 120,
             "onFailure": "block"
           }
@@ -106,7 +106,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hook.js\"",
-            "commandWindows": "cmd /c \"${PLUGIN_ROOT}\\hook.cmd\"",
+            "commandWindows": "cmd /c call \"${PLUGIN_ROOT}\\hook.cmd\"",
             "timeout": 120
           }
         ]

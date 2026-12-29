@@ -15,6 +15,7 @@ const DEFAULTS = {
   graceSeconds: 60,
   overrunMinutes: 10,
   waitSeconds: 90,
+  keepDays: 30,
   resources: {},
 };
 
@@ -24,7 +25,15 @@ function positive(value, fallback) {
 
 /** Defaults merged with the optional config.json. A bad value falls back to its default. */
 function load() {
-  const user = readJson("config.json", {}) || {};
+  let user = {};
+  let problem = null;
+  try {
+    user = readJson("config.json", {});
+  } catch (error) {
+    // Names, limits and times are not worth stopping the work: the defaults do.
+    if (!error.file) throw error;
+    problem = `${error.message} Until then, the default settings apply.`;
+  }
   const ranks = DEFAULTS.ranks.map((rank, level) => {
     const own = (Array.isArray(user.ranks) && user.ranks[level]) || {};
     return {
@@ -33,7 +42,7 @@ function load() {
       max: level === 3 ? 0 : Number.isInteger(own.max) && own.max > 0 ? own.max : rank.max,
     };
   });
-  const config = { ranks, resources: user.resources || {} };
+  const config = { ranks, resources: user.resources || {}, problem, keepDays: user.keepDays === 0 ? 0 : positive(user.keepDays, DEFAULTS.keepDays) };
   for (const name of ["linkedSessions", "ticketMinutes", "graceSeconds", "overrunMinutes", "waitSeconds"]) {
     config[name] = positive(user[name], DEFAULTS[name]);
   }

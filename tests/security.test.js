@@ -175,5 +175,9 @@ test("on Windows a project cannot replace Node.js in Codex's hooks", { skip: pro
   const root = path.join(__dirname, "..", "dist", "codex");
   const commands = JSON.stringify(JSON.parse(fs.readFileSync(path.join(root, "hooks", "hooks.json"), "utf8"))).match(/"commandWindows":"(?:[^"\\]|\\.)*"/g);
   assert.ok(commands.length >= 9);
-  for (const item of new Set(commands)) assert.match(run(JSON.parse(`{${item}}`).commandWindows.replaceAll("${PLUGIN_ROOT}", () => root)).stdout, /You are the General/);
+  const odd = path.join(box.folder, "Però & (x)");
+  fs.cpSync(root, odd, { recursive: true });
+  for (const item of new Set(commands)) {
+    for (const folder of [root, odd]) assert.match(run(JSON.parse(`{${item}}`).commandWindows.replaceAll("${PLUGIN_ROOT}", () => folder)).stdout, /You are the General/, folder);
+  }
 });

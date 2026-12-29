@@ -3,7 +3,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { clock, readJson, writeJson } = require("./store");
+const { FileError, clock, home, readJson, writeJson } = require("./store");
 const { clean } = require("./text");
 
 const READ_WORDS = new Set(["get", "list", "read", "find", "search", "query", "status", "describe", "show", "view", "fetch",
@@ -216,8 +216,17 @@ const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefin
 
 const toolKey = (tool, action) => (action ? `${tool}#${action.toLowerCase()}` : tool);
 
+const rulesFile = () => path.join(home(), "rules.json");
+
 function matchesRule(rule, event, facts) {
-  const test = (pattern, value) => typeof pattern !== "string" || (value != null && new RegExp(pattern, "i").test(value));
+  const test = (pattern, value) => {
+    if (typeof pattern !== "string") return true;
+    try {
+      return new RegExp(pattern, "i").test(value ?? "") && value != null;
+    } catch {
+      throw new FileError(rulesFile(), `A rule in ${rulesFile()} has an expression that is not valid: ${pattern}`);
+    }
+  };
   return test(rule.tool, event.tool) && test(rule.action, facts.action) && test(rule.command, event.command)
     && test(rule.project, facts.project) && (typeof rule.path !== "string" || (event.paths || []).some((item) => test(rule.path, item.replace(/\\/g, "/"))))
     && ["tool", "action", "command", "path"].some((name) => typeof rule[name] === "string");
@@ -240,11 +249,13 @@ function classify(event) {
   const result = (access, resources, source, reason) => ({ access, resources, source, reason, project, action });
 
   const rules = readJson("rules.json", { rules: [] });
+  if (rules.rules !== undefined && !Array.isArray(rules.rules)) throw new FileError(rulesFile(), `"rules" in ${rulesFile()} must be a list: [ ... ].`);
   for (const rule of rules.rules || []) {
+    if (!rule || typeof rule !== "object") throw new FileError(rulesFile(), `Every rule in ${rulesFile()} must be an object: { ... }.`);
     if (!matchesRule(rule, event, facts)) continue;
     if (rule.access === "free") return result("free", [], "user rule", rule.reason);
     if (rule.access === "exclusive" && rule.resource) return result("exclusive", [resourceId(rule.resource, project, rule.scope)], "user rule", rule.reason);
-    throw new Error(`A rule in rules.json needs "access": "free", or "access": "exclusive" with a "resource": ${JSON.stringify(rule)}`);
+    throw new FileError(rulesFile(), `A rule in ${rulesFile()} needs "access": "free", or "access": "exclusive" with a "resource": ${JSON.stringify(rule)}`);
   }
   if (event.type === "read" || event.type === "internal") return result("free", [], "general rule", "read-only or private to the agent");
   if (event.type === "write") {

@@ -30,6 +30,14 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/** An error solved by correcting one file, which the agent may do itself. */
+class FileError extends Error {
+  constructor(file, message) {
+    super(message);
+    this.file = file;
+  }
+}
+
 function readJson(name, fallback) {
   const file = path.join(home(), name);
   let text;
@@ -39,11 +47,14 @@ function readJson(name, fallback) {
     if (error.code === "ENOENT") return fallback;
     throw error;
   }
+  let value;
   try {
-    return JSON.parse(text.replace(/^\uFEFF/, ""));
+    value = JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch (error) {
-    throw new Error(`${file} is not valid JSON (${error.message}). Fix or delete it.`);
+    throw new FileError(file, `${file} is not valid JSON (${error.message}). Correct or delete it.`);
   }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new FileError(file, `${file} must contain an object: { ... }. Correct or delete it.`);
+  return value;
 }
 
 /** Replaces a JSON file in one step, so a reader never sees half a file. */
@@ -109,10 +120,24 @@ function busy(error) {
   return /database is locked|SQLITE_BUSY|database table is locked/i.test(error.message);
 }
 
-function open() {
+function open(name = "register.db") {
   const { DatabaseSync } = require("node:sqlite");
-  openHome();
-  const db = new DatabaseSync(path.join(home(), "register.db"));
+  try {
+    openHome();
+  } catch (error) {
+    throw new Error(`The data folder ${home()} cannot be used (${error.message}).`);
+  }
+  const db = new DatabaseSync(path.join(home(), name));
+  try {
+    return prepareStore(db);
+  } catch (error) {
+    // Left open, the file could not be moved on Windows.
+    db.close();
+    throw error;
+  }
+}
+
+function prepareStore(db) {
   db.exec("PRAGMA busy_timeout = 8000");
   for (let attempt = 0; ; attempt++) {
     try {
@@ -168,4 +193,89 @@ function open() {
   return store;
 }
 
-module.exports = { clock, home, open, readJson, sleep, writeJson };
+const damaged = (error) => /file is not a database|database disk image is malformed/i.test(error.message);
+
+/** Whoever opens the register at the instant it is replaced may not write to it: opening it again is enough. */
+const replaced = (error) => /attempt to write a readonly database/i.test(error.message);
+
+/** Errors that repairing() solves: nobody else should handle them. */
+const repairable = (error) => damaged(error) || replaced(error);
+
+/** Runs fn. If the register turns out to be damaged, puts it aside and runs fn again with a new one. */
+function repairing(fn) {
+  let repaired = false;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return fn();
+    } catch (error) {
+      if (damaged(error) && !repaired) {
+        repaired = true;
+        putAside();
+      } else if (replaced(error) && attempt < 20) sleep(50);
+      else throw error;
+    }
+  }
+}
+
+/** Only one process at a time gets here, and each checks again: another may have repaired the register already. */
+function putAside() {
+  const lock = path.join(home(), "repair.lock");
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.mkdirSync(lock);
+      break;
+    } catch (error) {
+      // Windows denies access for an instant while another process is deleting the lock.
+      if (!["EEXIST", "EPERM", "EACCES"].includes(error.code)) throw error;
+      const stat = fs.statSync(lock, { throwIfNoEntry: false });
+      if (stat && Date.now() - stat.mtimeMs > 30000) fs.rmSync(lock, { recursive: true, force: true });
+      else if (attempt >= 200) throw new Error(`The register is damaged. Close every session, then delete ${path.join(home(), "register.db")}.`);
+      else sleep(50);
+    }
+  }
+  try {
+    if (healthy()) return;
+    const folder = path.join(home(), "damaged", new Date(clock.now()).toISOString().replace(/[:.]/g, "-"));
+    fs.mkdirSync(folder, { recursive: true });
+    // The new register is ready, with its note, before anyone can see it: no agent can enter it without being told.
+    const fresh = "register.new.db";
+    for (const name of [fresh, `${fresh}-wal`, `${fresh}-shm`]) fs.rmSync(path.join(home(), name), { force: true });
+    const store = open(fresh);
+    store.log("register-replaced", null, folder);
+    store.close();
+    // The register goes last and in one step: until then, whoever stops halfway leaves it to be found damaged again.
+    for (const name of ["register.db-wal", "register.db-shm"]) move(path.join(home(), name), path.join(folder, name));
+    fs.copyFileSync(path.join(home(), "register.db"), path.join(folder, "register.db"));
+    move(path.join(home(), fresh), path.join(home(), "register.db"));
+  } finally {
+    fs.rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+function healthy() {
+  let store;
+  try {
+    store = open();
+    return store.get("PRAGMA quick_check(1)").quick_check === "ok";
+  } catch (error) {
+    if (damaged(error)) return false;
+    throw error;
+  } finally {
+    if (store) store.close();
+  }
+}
+
+function move(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      if (error.code === "ENOENT") return;
+      if (attempt >= 60) throw new Error(`The register is damaged and another program is using it. Close every session, then delete ${path.join(home(), "register.db")}.`);
+      sleep(50);
+    }
+  }
+}
+
+module.exports = { FileError, clock, home, open, readJson, repairable, repairing, sleep, writeJson };

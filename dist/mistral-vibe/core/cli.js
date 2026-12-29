@@ -6,7 +6,7 @@ const path = require("node:path");
 const detect = require("./detect");
 const { NOTHING, parseFields, REPORT_FIELDS } = require("./hierarchy");
 const { COMMAND, create } = require("./engine");
-const { clock, home, readJson, sleep, writeJson } = require("./store");
+const { clock, home, readJson, repairing, sleep, writeJson } = require("./store");
 const { badName, clean, oneLine, quote, unsigned } = require("./text");
 
 const HELP = `Mil-AI: chain of command and tickets for coding agents. <me> is your own code.
@@ -322,7 +322,7 @@ ${list(options.next || [])}
     license() {
       const use = text("use");
       if (!["noncommercial", "commercial"].includes(use)) fail("--use must be noncommercial or commercial.");
-      store.tx(() => writeJson("user.json", { ...readJson("user.json", {}), use, answeredAt: clock.now() }));
+      store.tx(() => writeJson("user.json", { use, answeredAt: clock.now() }));
       print(use === "noncommercial" ? "Mil-AI is free for noncommercial use."
         : `Commercial use of Mil-AI requires a commercial license: see ${path.join(__dirname, "..", "COMMERCIAL.md")}. Everything keeps working meanwhile.`);
       print(`Saved only on this computer, in ${path.join(home(), "user.json")}. Run this command again to change it.`);
@@ -342,7 +342,7 @@ ${list(options.next || [])}
 
 if (require.main === module) {
   try {
-    main(process.argv.slice(2), (line) => console.log(line));
+    repairing(() => main(process.argv.slice(2), (line) => console.log(line)));
   } catch (error) {
     console.error(clean(`[Mil-AI] ${error.expected ? error.message : `Internal error: ${error.stack}`}`));
     process.exitCode = 1;

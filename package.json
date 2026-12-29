@@ -7,6 +7,7 @@
   "scripts": {
     "build": "node scripts/build.js",
     "release-check": "node scripts/release-check.js",
+    "set-version": "node scripts/set-version.js",
     "test": "node scripts/build.js && node --test \"tests/*.test.js\""
   }
 }

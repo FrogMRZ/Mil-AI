@@ -3,6 +3,7 @@
 
 // Puts the JavaScript and the Rust packages side by side, so that whoever installs Mil-AI can choose.
 // Use: node scripts/release.js <JavaScript folder> <Rust folder> <new output folder>. Build both dist/ first.
+const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -25,6 +26,10 @@ const MANIFESTS = { "claude-code": ".claude-plugin/plugin.json", "gemini-cli": "
 
 const versions = EDITIONS.map((edition) => json(path.join(edition.from, "package.json")).version);
 if (versions[0] !== versions[1]) throw new Error(`The versions differ: JavaScript ${versions[0]}, Rust ${versions[1]}.`);
+
+// Platforms update an installed plugin only when its version changes.
+const tag = `refs/tags/v${versions[0]}`;
+if (execFileSync("git", ["ls-remote", "origin", tag], { cwd: js, encoding: "utf8" }).trim()) throw new Error(`Version ${versions[0]} has already been released. Run "npm run set-version <new version>" in both folders, then compile and build again.`);
 
 for (const edition of EDITIONS) {
   for (const platform of PLATFORMS) {
